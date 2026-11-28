@@ -1263,6 +1263,10 @@
     /* 最小避讓 3：物資分類膠囊放不下時整顆換到下一排，不擠成三行字 */
     .layer-chips { flex-wrap: wrap; overflow-x: visible; }
     .layer-chips .city-chip { flex: 0 0 auto; }
+    /* 最小避讓 4：AED 地點選單在 115% 加上輸入框 16px 後，長的集合點名稱會把選單撐出 360px 畫面；選單最寬到容器寬，名稱太長時截掉 */
+    .city-select { max-width: 100%; }
+    #aed-loc-select { min-width: 0; text-overflow: ellipsis; }
+    div:has(> #aed-loc-select) { max-width: 100%; min-width: 0; }
   </style>
 
 

@@ -179,7 +179,7 @@ test('改版後離線：舊版載入、換新檔案連網載入一次、再斷�
     const errors = await open(page, s2.url + '/index.html');
     await page.waitForFunction(() => navigator.serviceWorker && navigator.serviceWorker.controller, null, { timeout: 15_000 }).catch(async () => { await page.reload(); });
     await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 15_000 });
-    // 部署新版：只改版號（拆檔後，這裡會連帶換掉 css/js 的 ?v=）
+    // 部署新版：改版號，連帶換掉 css（之後還有 js）的 ?v=，舊 SW 的快取裡沒有新網址的檔案（工程顧問 (c)）
     const NEW = APP_VERSION + '-smoke';
     for (const f of fs.readdirSync(tmp, { recursive: true }).map(String).filter(f => /\.(html|js|css)$/.test(f) && !f.includes('vendor'))) {
       const p = path.join(tmp, f); const t = fs.readFileSync(p, 'utf8');
@@ -191,7 +191,8 @@ test('改版後離線：舊版載入、換新檔案連網載入一次、再斷�
     await page.context().setOffline(true);
     await page.reload();
     await page.waitForFunction(() => typeof switchTab === 'function');
-    await checkEmergencyUsable(page, { full: false });
+    // 拆檔後改成完整檢查（災防顧問 PR 85 提醒 1）：新 HTML 配新 css，緊急模式每一項都要能操作
+    await checkEmergencyUsable(page);
     await page.context().setOffline(false);
     expect(errors, errors.join('\n')).toEqual([]);
   } finally {

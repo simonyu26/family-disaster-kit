@@ -13,6 +13,8 @@ const APP_ASSETS = [
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
+  // v3.0 拆檔：樣式搬到 css/app.css。網址帶的 ?v= 要跟 index.html 的 <link> 一模一樣，caches.match 才找得到（工程顧問 (c)）
+  './css/app.css?v=' + APP_VERSION,
   // Leaflet 自行託管（② #28，S-07）；預設標記圖示也要預存，離線才看得到
   './vendor/leaflet-1.9.4/leaflet.css',
   './vendor/leaflet-1.9.4/leaflet.js',

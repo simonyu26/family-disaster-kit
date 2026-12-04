@@ -201,3 +201,34 @@ test('改版後離線：舊版載入、換新檔案連網載入一次、再斷�
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+// 一個非緊急的 js 檔載入失敗或載入時出錯，緊急模式照樣能用（災防顧問 v3.0 諮詢第 3 點、工程顧問 PR D 條件 2）
+// 「擋掉」：檔案整個沒載入。「出錯」：檔案第一行就丟錯（函式宣告還在，但 let／const 都不能用）。
+// 檢查：用畫面上的按鈕進入緊急模式並跑完整檢查；再模擬「緊急模式中重新開 App」；緊急模式自己的檔（core、emergency）不可丟錯。
+const EMERGENCY_FILES = ['js/core.js', 'js/emergency.js'];
+const LOCAL_JS = [...fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').matchAll(/<script\b[^>]*\bsrc\s*=\s*["']\.\/(js\/[^"'?#]+\.js)/gi)].map(m => m[1]);
+for (const broken of LOCAL_JS.filter(f => !EMERGENCY_FILES.includes(f))) {
+  for (const mode of ['擋掉', '出錯']) {
+    test(`${mode} ${broken}：緊急模式照樣能用`, async ({ page, browserName }) => {
+      test.skip(browserName !== 'chromium', '每個檔各跑一次，只在 Chromium 跑以節省 CI 時間');
+      const emErrors = [];
+      page.on('pageerror', e => { if (/\/js\/(core|emergency)\.js/.test(e.stack || '')) emErrors.push(e.stack); });
+      await page.route(u => new URL(u).pathname.endsWith('/' + broken), async r => {
+        if (mode === '擋掉') return r.abort();
+        const body = fs.readFileSync(path.join(ROOT, broken), 'utf8');
+        return r.fulfill({ status: 200, contentType: 'application/javascript', body: "throw new Error('測試：模擬載入出錯');\n" + body });
+      });
+      await open(page, site.url + '/index.html');
+      await page.locator('#btn-emergency-mode').click();
+      await checkEmergencyUsable(page);
+      // 緊急模式中重新開 App：直接回到緊急頁
+      await page.evaluate(() => localStorage.setItem('camp_emergency_mode', '1'));
+      await page.reload();
+      await expect(page.locator('body')).toHaveClass(/emergency-mode/);
+      await expect(page.locator('#guide-sop-pane')).toBeVisible();
+      await expect(page.locator('#guide-sop-pane .sos-triage-btn')).toHaveCount(4);
+      await expect(page.locator('#btn-em-end')).toBeVisible();
+      expect(emErrors, emErrors.join('\n')).toEqual([]);
+    });
+  }
+}

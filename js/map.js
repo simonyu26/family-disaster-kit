@@ -425,21 +425,3 @@
       const keys = await cache.keys();
       document.getElementById('tile-cache-count').innerText = `本機已快取 ${keys.length} 張圖磚`;
     }
-
-
-    function calcDistanceMeters(lat1, lon1, lat2, lon2) {
-      const R = 6371000, dLat = (lat2 - lat1) * Math.PI / 180, dLon = (lon2 - lon1) * Math.PI / 180;
-      const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
-      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    }
-
-
-    function calcBearingText(lat1, lon1, lat2, lon2) {
-      const y = Math.sin((lon2 - lon1) * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180);
-      const x = Math.cos(lat1 * Math.PI / 180) * Math.sin(lat2 * Math.PI / 180) -
-                Math.sin(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.cos((lon2 - lon1) * Math.PI / 180);
-      const brng = ((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360;
-      return `🧭 ${['北', '東北', '東', '東南', '南', '西南', '西', '西北'][Math.round(brng / 45) % 8]}方 (${Math.round(brng)}°)`;
-    }
-
-

@@ -2,7 +2,6 @@
     let pinDropMode = false;
     let droppedPinMarker = null;
     let droppedPinCoords = null;
-    let aedsByLocCache = JSON.parse(localStorage.getItem('camp_aeds_by_loc_v22') || '{}');
     let currentAedSourceKey = 'current';
 
 
@@ -358,8 +357,10 @@
     const PLACE_ID_RE = /^plc_[A-Za-z0-9-]{1,64}$/;
     const PLACE_NAME_MAX = 30;
     const PLACE_HEADCOUNT_MAX = 50;
-    const PLACE_PHOTO_MAX_CHARS = 300000;   // 與後端 v1.9 相同
-    const PLACE_PHOTO_LONG_SIDE = 800;      // 工程顧問：長邊 800px、約 100KB
+    const PLACE_PHOTO_MAX_CHARS = 300000;
+   // 與後端 v1.9 相同
+    const PLACE_PHOTO_LONG_SIDE = 800;
+      // 工程顧問：長邊 800px、約 100KB
     // 細部位置晶片：依包的地點顯示，只寫字（美術顧問）
     const PLACE_SPOT_CHIPS = {
       home: ['玄關櫃', '床底', '廚房櫃', '儲藏室'],
@@ -379,12 +380,14 @@
       other: [PLACE_CHECK_WATER, PLACE_CHECK_FOOD, PLACE_CHECK_LIGHT, PLACE_CHECK_FIRSTAID, PLACE_CHECK_MEDS]
     };
     const PLACE_QUEUED_PHOTO_MSG = '這個地點的照片還在雲端，家人的手機還看得到。等這次刪除送到雲端後，照片才會一起刪掉。';
-    const PLACE_DELETED_PHOTO_MSG = '照片已從 App 刪除，家人的手機也看不到了。但雲端試算表的「版本記錄」裡可能還留著舊照片，能編輯這份試算表的人看得到，不會自動清掉。有設定每日自動備份的話，備份檔裡也還有。想完全清除，請看使用說明。'; // 災防顧問 PR 67 定稿＋每日備份（gas-backup，選用）事實補充
+    const PLACE_DELETED_PHOTO_MSG = '照片已從 App 刪除，家人的手機也看不到了。但雲端試算表的「版本記錄」裡可能還留著舊照片，能編輯這份試算表的人看得到，不會自動清掉。有設定每日自動備份的話，備份檔裡也還有。想完全清除，請看使用說明。';
+ // 災防顧問 PR 67 定稿＋每日備份（gas-backup，選用）事實補充
 
     let placesData = [];
     try { placesData = JSON.parse(localStorage.getItem(STORAGE_KEYS.PLACES) || '[]'); } catch (e) { placesData = []; }
     if (!Array.isArray(placesData)) placesData = [];
-    const placePhotoMem = {};               // 地點 ID → { b64, ver, shared }（照片放 IndexedDB，不放 localStorage）
+    const placePhotoMem = {};
+               // 地點 ID → { b64, ver, shared }（照片放 IndexedDB，不放 localStorage）
     const openPlaceLists = {};
     const placePickerState = {};
     let placeModalState = null;
@@ -485,11 +488,6 @@
       const msg = String((err && err.message) || '');
       if (/[\u4e00-\u9fff]/.test(msg) && !/[A-Za-z]{6,}/.test(msg)) return msg;
       return fallback;
-    }
-    // 舊資料的 Plan C 點位還存著退役的 🚗，顯示時改成 🧭（🚗 現在專指「車上存放」，工程顧問 PR 67 建議）
-    function locTypeLabel(t) {
-      const s = String(t || '');
-      return s.startsWith('🚗 Plan C') ? '🧭' + s.slice(2) : s;
     }
     function photoSrcOf(id) {
       const p = placePhotoMem[id];

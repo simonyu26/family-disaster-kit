@@ -17,6 +17,9 @@ const APP_ASSETS = [
   './css/app.css?v=' + APP_VERSION,
   // v3.0 拆檔 PR C：程式依原本順序拆成 7 個檔，網址一樣帶 ?v=，少一個離線時就缺程式（D-05，CI 會檢查）
   './js/core.js?v=' + APP_VERSION,
+  // v3.0 拆檔 PR D：緊急模式獨立成 js/emergency.js，緊接在 core.js 後面；原本 core.js 裡的平時功能搬到 js/app.js
+  './js/emergency.js?v=' + APP_VERSION,
+  './js/app.js?v=' + APP_VERSION,
   './js/snapshots.js?v=' + APP_VERSION,
   './js/map.js?v=' + APP_VERSION,
   './js/alerts.js?v=' + APP_VERSION,

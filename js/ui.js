@@ -42,18 +42,6 @@
     }
 
 
-    function switchSosFocusPane(target) {
-      const dialCard = document.getElementById('sos-focus-dial');
-      const faCard = document.getElementById('sos-firstaid-card');
-      const whCard = document.getElementById('sos-whistle-card');
-      if (dialCard) dialCard.style.display = (target === 'dial') ? 'block' : 'none';
-      if (faCard) faCard.style.display = (target === 'firstaid') ? 'block' : 'none';
-      if (whCard) whCard.style.display = (target === 'whistle') ? 'block' : 'none';
-      const activeEl = target === 'firstaid' ? faCard : (target === 'whistle' ? whCard : dialCard);
-      if (activeEl) activeEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
-
-
     const GUIDE_TIPS = [
       '「點選夥伴背包後，展開任一物資按 📷 拍標籤，就能自動讀出效期並幫你算好可撐天數喔！」',
       '「社區大樓停電時加壓馬達會停擺，記得在家庭基地儲備準備簡易馬桶凝固劑與生活雜用水桶。」',

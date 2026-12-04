@@ -2,7 +2,7 @@
 // 用 jsQR 1.4.0（tests/vendor/）實際解碼，比對文字完全一致。範例資料一律虛構（S-08）。
 const {chromium}=require('playwright');const fs=require('fs');const path=require('path');
 const BASE='http://localhost:8765/';
-const SHOTS='/mnt/project-files/reviews/shots-qr-scannable/';fs.mkdirSync(SHOTS,{recursive:true});
+const SHOTS='./test-shots/shots-qr-scannable/';fs.mkdirSync(SHOTS,{recursive:true});
 const JSQR=fs.readFileSync(path.join(__dirname,'vendor/jsQR-1.4.0.js'),'utf8');
 let fail=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fail++;};
 const MEMBERS={'測試爸爸':{blood:'O',medical:'對盤尼西林過敏；高血壓，每天早上吃降壓藥'},'測試媽媽':{blood:'A',medical:''},'測試哥哥':{blood:'',medical:'氣喘，隨身帶吸入劑'},'測試妹妹':{blood:'B',medical:'花生過敏（嚴重），有腎上腺素筆'}};

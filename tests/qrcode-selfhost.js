@@ -2,7 +2,7 @@
 const {chromium}=require('playwright');
 const fs=require('fs');
 const BASE='http://localhost:8765/';
-const SHOTS='/mnt/project-files/reviews/shots-qrcode-selfhost/';
+const SHOTS='./test-shots/shots-qrcode-selfhost/';
 fs.mkdirSync(SHOTS,{recursive:true});
 let fail=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fail++;};
 // 範例資料一律虛構（S-08）

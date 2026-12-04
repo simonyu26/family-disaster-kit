@@ -1,6 +1,6 @@
 // 工項 43 止血帶超過 2 小時提醒：node tourniquet-2h.js（需 localhost:8765）
 const {chromium}=require('playwright');const fs=require('fs');
-const SH='/mnt/project-files/reviews/shots-tourniquet-2h/';fs.mkdirSync(SH,{recursive:true});let fail=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fail++;};
+const SH='./test-shots/shots-tourniquet-2h/';fs.mkdirSync(SH,{recursive:true});let fail=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fail++;};
 const MSG='⚠️ 已超過 2 小時：請盡快送醫，並告訴救護人員止血帶綁了多久。沒受過訓練的人不要自己鬆開。';
 (async()=>{const b=await chromium.launch();
  for(const [w,em] of [[360,true],[390,true],[360,false]]){

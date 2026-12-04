@@ -1,4 +1,4 @@
-// 備份檔要帶失聯匯合計畫；舊備份（這段是空的）還原時不洗掉本機計畫。在網站根目錄執行：node /mnt/project-files/tests/backup-reunify.js（需 localhost:8765；不在根目錄時設 SRC=index.html 的路徑）
+// 備份檔要帶失聯匯合計畫；舊備份（這段是空的）還原時不洗掉本機計畫。在網站根目錄執行：node ./tests/backup-reunify.js（需 localhost:8765；不在根目錄時設 SRC=index.html 的路徑）
 // 範例資料全為虛構（S-08）
 const {chromium}=require('playwright');const fs=require('fs');const path=require('path');const os=require('os');
 let fail=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fail++;};

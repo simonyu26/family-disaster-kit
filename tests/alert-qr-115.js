@@ -56,7 +56,7 @@ const MEM={'測試爸':{name:'測試爸',memberType:'main',avatar:'🧔',blood:'
   ok(q.cl>=0&&q.cr<=w,`${w}x${h} 平安卡框在畫面內（${q.cl}～${q.cr}）`);
   ok(q.over.length===0,`${w}x${h} 平安卡內容沒有超出框`+(q.over.length?JSON.stringify(q.over):''));
   console.log(`     按鈕 ${JSON.stringify(q.btn)}，框內高 ${q.csh}/${q.cch}`);
-  await p.screenshot({path:`/tmp/claude-0/-home-user/02ee8725-e037-5170-9ccb-9d2b24e3e0ad/scratchpad/qr-${PORT}-${w}x${h}.png`});
+  await p.screenshot({path:`./test-shots/qr-${PORT}-${w}x${h}.png`});
   ok(errs.length===0,`${w}x${h} 沒有頁面錯誤 ${errs.join('|')}`);
   await ctx.close();
  }

@@ -1,6 +1,6 @@
 // 浮動提示最多 1 則一般＋1 則 sticky；本機模式提示只跳第一次：node toast-one-at-a-time.js
 const {chromium}=require('playwright');
-const SH='/mnt/project-files/reviews/shots-toast-one/';let fail=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fail++;};
+const SH='./test-shots/shots-toast-one/';let fail=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fail++;};
 (async()=>{const b=await chromium.launch();
  for(const w of [360,390]){
   const ctx=await b.newContext({viewport:{width:w,height:800}});await ctx.route(/^https?:\/\/(?!localhost)/,r=>r.abort());

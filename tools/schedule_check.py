@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """行程檢查（工程顧問）：找出「排了發布日期、但還沒開 PR」的工項。
 
-用法：python3 -I schedule_check.py /mnt/project-files/progress.md [天數，預設 2]
+用法：python3 -I schedule_check.py progress.md [天數，預設 2]
 規則：progress.md 的 ② 待開工表格裡，「預估期程」寫了 M/D 日期、且在今天起 N 天內（含已過期）的列，
 代表到期了卻還沒開 PR（開了 PR 的工項會移到 ① 區）。另外列出 ① 區預計發布日已過、狀態還沒寫「合併」的列。
 只讀檔，不寫入。
 """
 import re, sys, datetime
 
-path = sys.argv[1] if len(sys.argv) > 1 else '/mnt/project-files/progress.md'
+path = sys.argv[1] if len(sys.argv) > 1 else 'progress.md'
 days = int(sys.argv[2]) if len(sys.argv) > 2 else 2
 tz = datetime.timezone(datetime.timedelta(hours=8))
 today = datetime.datetime.now(tz).date()

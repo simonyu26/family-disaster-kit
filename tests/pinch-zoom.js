@@ -23,7 +23,7 @@ for(const w of [360,390]){
  const em=await p.evaluate(async()=>{toggleEmergencyMode(true);await new Promise(r=>setTimeout(r,500));
   const bs=[...document.querySelectorAll('button')].filter(b=>b.offsetParent&&b.getBoundingClientRect().height>0);
   return {on:document.body.classList.contains('emergency-mode'),sig:bs.map(b=>{const r=b.getBoundingClientRect();return (b.id||b.className)+':'+Math.round(r.width)+'x'+Math.round(r.height)+'@'+getComputedStyle(b).fontSize;}).join('|'),hs:document.documentElement.scrollWidth>window.innerWidth};});
- const fs=require('fs');const f='/mnt/project-files/tests/pinch-zoom-em-'+w+'.txt';
+ const fs=require('fs');const f='./tests/pinch-zoom-em-'+w+'.txt';
  if(process.env.RECORD){fs.writeFileSync(f,em.sig);console.log('recorded',f);}
  else ok(em.on&&!em.hs&&fs.existsSync(f)&&fs.readFileSync(f,'utf8')===em.sig,`${w} 緊急模式按鈕尺寸、字級和 main 相同，沒有橫向捲動`);
  ok(errs.length===0,`${w} 沒有頁面錯誤 `+errs.join('|'));

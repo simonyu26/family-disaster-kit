@@ -1,7 +1,7 @@
 // Leaflet 自行託管（② #28）驗證：node leaflet-selfhost.js（本機 http://localhost:8765 提供 repo）
 const {chromium}=require('playwright');
 const BASE='http://localhost:8765/';
-const SHOTS='/mnt/project-files/reviews/shots-leaflet-selfhost/';
+const SHOTS='./test-shots/shots-leaflet-selfhost/';
 const ASSETS=['./','./index.html','./manifest.json','./icon-192.png','./icon-512.png','./vendor/leaflet-1.9.4/leaflet.css','./vendor/leaflet-1.9.4/leaflet.js','./vendor/leaflet-1.9.4/images/marker-icon.png','./vendor/leaflet-1.9.4/images/marker-icon-2x.png','./vendor/leaflet-1.9.4/images/marker-shadow.png'];
 let fail=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fail++;};
 const FAKE_AED=[{name:'測試 AED 甲',place:'一樓大廳',addr:'虛構路 1 號',lat:25.0335,lng:121.5435},{name:'測試 AED 乙',place:'服務台',addr:'虛構路 2 號',lat:25.0325,lng:121.5425}];

@@ -1,7 +1,7 @@
 // 緊急模式首頁字級下限 16px（A-05）：node emergency-min-font.js [index 路徑提示用]（需 localhost:8765）
 const {chromium}=require('playwright');
 let fail=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fail++;};
-const SH='/mnt/project-files/reviews/shots-emergency-min-font/';
+const SH='./test-shots/shots-emergency-min-font/';
 (async()=>{
   require('fs').mkdirSync(SH,{recursive:true});
   const b=await chromium.launch();

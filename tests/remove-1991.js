@@ -1,7 +1,7 @@
 // 移除已停用的 1991 報平安：node remove-1991.js（需 localhost:8765）
 const {chromium}=require('playwright');
 let fail=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fail++;};
-const SH='/mnt/project-files/reviews/shots-remove-1991/';require('fs').mkdirSync(SH,{recursive:true});
+const SH='./test-shots/shots-remove-1991/';require('fs').mkdirSync(SH,{recursive:true});
 (async()=>{
   const b=await chromium.launch();
   for(const [w,h] of [[360,800],[390,844]]){

@@ -1,5 +1,5 @@
 // 緊急模式藏起點位刪除鍵、路線鍵 68px（P2）：node em-map-list-no-delete.js
-const {chromium}=require('playwright');const SH='/mnt/project-files/reviews/shots-em-map-list/';let fail=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fail++;};
+const {chromium}=require('playwright');const SH='./test-shots/shots-em-map-list/';let fail=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fail++;};
 const LOCS=[{id:'t1',type:'集合點',name:'測試公園',note:'虛構備註',lat:25.0330,lng:121.5430},{id:'t2',type:'避難所',name:'測試國小活動中心',note:'',lat:25.0350,lng:121.5450}];
 (async()=>{const b=await chromium.launch();
 for(const w of [360,390]) for(const em of [false,true]){

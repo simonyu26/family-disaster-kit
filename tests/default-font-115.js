@@ -2,7 +2,7 @@
 // 平時模式 html 115%、緊急模式 100%、列印 100%；9 個畫面在 360／390 沒有橫向捲動、頂部列與底部導覽不蓋住內容、輸入框 ≥16px
 const {chromium}=require('playwright');
 let fail=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fail++;};
-const SH='/mnt/project-files/reviews/shots-default-font-115/';require('fs').mkdirSync(SH,{recursive:true});
+const SH='./test-shots/shots-default-font-115/';require('fs').mkdirSync(SH,{recursive:true});
 const MEM={'測試爸':{name:'測試爸',memberType:'main',avatar:'🧔'},'小明':{name:'小明',memberType:'light',avatar:'🧑'}};
 const VIEWS=[['物資-夥伴背包',"switchTab('inventory');setInvSubMode('character')"],['物資-物資總覽',"switchTab('inventory');setInvSubMode('item')"],
  ['地圖-逃生導航',"switchTab('map');setMapSubMode('nav')"],['地圖-地圖整備',"switchTab('map');setMapSubMode('prep')"],

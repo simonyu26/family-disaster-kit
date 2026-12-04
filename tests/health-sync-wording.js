@@ -1,6 +1,6 @@
 // S-03 健康資料同步用語：node health-sync-wording.js（原始碼檢查可傳 index.html 路徑：node health-sync-wording.js <index.html 路徑>）
 const {chromium}=require('playwright');const fs=require('fs');
-const SH='/mnt/project-files/reviews/shots-health-sync-wording/';fs.mkdirSync(SH,{recursive:true});let fail=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fail++;};
+const SH='./test-shots/shots-health-sync-wording/';fs.mkdirSync(SH,{recursive:true});let fail=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fail++;};
 (async()=>{const b=await chromium.launch();
  for(const w of [360,390]){
   const ctx=await b.newContext({viewport:{width:w,height:800}});await ctx.route(/^https?:\/\/(?!localhost)/,r=>r.abort());
@@ -15,7 +15,7 @@ const SH='/mnt/project-files/reviews/shots-health-sync-wording/';fs.mkdirSync(SH
   ok(r.vis&&r.font>=12,`${w} 說明看得到且 ≥12px（${r.font}）`);ok(r.noScroll,`${w} 沒有橫向捲動`);
   await p.waitForTimeout(150);await p.screenshot({path:SH+`health-sync-${w}.png`});
   ok(errs.length===0,`${w} 沒有頁面錯誤 ${errs.join('|')}`);await ctx.close();}
- const src=require(require('path').join(__dirname,'read-src.js'))(process.argv[2]||'/home/user/family-disaster-kit/index.html');
+ const src=require(require('path').join(__dirname,'read-src.js'))(process.argv[2]||'index.html');
  ok(!/健康欄位已加密同步|加密後同步至試算表|健康欄位僅存本機/.test(src),'原始碼沒有舊的「加密」字句');
  ok(src.includes('健康資料已同步到試算表')&&src.includes('健康資料只存在這支手機'),'存檔提示是定稿文字');
  await b.close();console.log(fail?fail+' FAIL':'ALL PASS');process.exit(fail?1:0);})();

@@ -3,7 +3,7 @@
 // 不論 qrcodejs 從 cdnjs（main）或 vendor（PR 54 之後）載入，都回同一份 qrcodejs 1.0.0。範例資料一律虛構（S-08）。
 const {chromium}=require('playwright');const fs=require('fs');const path=require('path');
 const BASE='http://localhost:8765/';
-const SHOTS='/mnt/project-files/reviews/shots-qr-modal-fallback/';fs.mkdirSync(SHOTS,{recursive:true});
+const SHOTS='./test-shots/shots-qr-modal-fallback/';fs.mkdirSync(SHOTS,{recursive:true});
 const QR_LIB=fs.readFileSync(path.join(__dirname,'qrcodejs-1.0.0.min.js'),'utf8');
 let fail=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fail++;};
 const FOUR={characters:['測試爸爸','測試媽媽','測試哥哥','測試妹妹']};

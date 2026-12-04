@@ -1,6 +1,6 @@
 // #22 資料保存＋#33 求救簡訊複製備援：node persist-sos-copy.js（需 localhost:8765）
 const {chromium}=require('playwright');
-const SH='/mnt/project-files/reviews/shots-persist-sos-copy/';let fail=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fail++;};
+const SH='./test-shots/shots-persist-sos-copy/';let fail=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fail++;};
 const IOS='Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
 const AND='Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36';
 const MEM={'測試爸':{name:'測試爸'}};const LOCS=[{id:'t1',type:'集合點',name:'測試公園',lat:25.03,lng:121.54}];

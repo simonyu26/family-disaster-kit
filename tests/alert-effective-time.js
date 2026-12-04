@@ -1,6 +1,6 @@
 // #18 示警有效時間：node alert-effective-time.js（需 localhost:8765）
 const {chromium}=require('playwright');const fs=require('fs');
-const SH='/mnt/project-files/reviews/shots-alert-effective-time/';fs.mkdirSync(SH,{recursive:true});let fail=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fail++;};
+const SH='./test-shots/shots-alert-effective-time/';fs.mkdirSync(SH,{recursive:true});let fail=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fail++;};
 const H=3600e3;
 (async()=>{const b=await chromium.launch();
  const ctx=await b.newContext({viewport:{width:390,height:844}});await ctx.route(/^https?:\/\/(?!localhost)/,r=>r.abort());

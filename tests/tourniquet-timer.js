@@ -17,5 +17,5 @@ await p.clock.fastForward(5200);await st('8-after-5s');
 await p.evaluate(()=>resetTourniquetTimer());await p.evaluate(()=>resetTourniquetTimer());await st('9-reset-twice');
 await go();await st('10-reload-after-reset');
 await p.evaluate(()=>toggleTourniquetTimer());await st('11-restart');
-await p.screenshot({path:'/mnt/project-files/reviews/shots-tourniquet/tq-running-360.png',fullPage:false});
+await p.screenshot({path:'./test-shots/shots-tourniquet/tq-running-360.png',fullPage:false});
 await b.close();})();

@@ -1,6 +1,6 @@
 // 緊急模式地圖頁避難點清單對比（美術顧問 P1）：node em-map-list-contrast.js
 const {chromium}=require('playwright');
-const SH='/mnt/project-files/reviews/shots-em-map-list/';let fail=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fail++;};
+const SH='./test-shots/shots-em-map-list/';let fail=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fail++;};
 const LOCS=[{id:'t1',type:'集合點',name:'測試公園',note:'虛構備註',lat:25.0330,lng:121.5430},{id:'t2',type:'避難所',name:'測試國小活動中心',note:'',lat:25.0350,lng:121.5450}];
 const lum=c=>{const m=c.match(/\d+(\.\d+)?/g).slice(0,3).map(Number).map(v=>{v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);});return 0.2126*m[0]+0.7152*m[1]+0.0722*m[2];};
 const cr=(a,b)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+0.05)/(Math.min(x,y)+0.05);};

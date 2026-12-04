@@ -174,7 +174,8 @@
     // 回傳 { list: 列不列, active: 算不算有示警, tag: 中性標籤, timeNote: 時間欄文字 }
     // 原則：只有讀得懂、而且確實已經過了的 expires 才可以讓示警失效；空的或不認得的欄位一律當成真的示警（D-01）
     // 純函式：「現在時間」由參數傳入，方便單元測試（工程顧問）
-    const ALERT_EXPIRE_GRACE_MS = 10 * 60 * 1000; // 手機時鐘可能走快：expires 過了 10 分鐘以上才當成失效（工程顧問）
+    const ALERT_EXPIRE_GRACE_MS = 10 * 60 * 1000;
+ // 手機時鐘可能走快：expires 過了 10 分鐘以上才當成失效（工程顧問）
     function parseAlertTime(v) {
       if (!v) return null;
       const t = new Date(v).getTime();
@@ -204,9 +205,12 @@
     // 只往保守的方向校正：手機快超過 60 秒才把示警用的現在往回調；手機慢時不校正（只會多列一陣子）。
     // alertNow() 只給示警判斷用（classifyAlert 的呼叫處：isActiveAlert、getAlertStatus、renderAlertItemHtml）；
     // 15 分鐘新鮮度、止血帶計時、同步時間都不准用它。
-    const ALERT_CLOCK_MIN_MS = 60 * 1000;            // 60 秒以內當成網路延遲，不校正
-    const ALERT_CLOCK_MAX_MS = 24 * 3600 * 1000;     // 差超過 24 小時當成資料有問題，不校正（避免早就失效的示警重新出現）
-    const ALERT_CLOCK_KEEP_MS = 7 * 24 * 3600 * 1000; // 算出來超過 7 天的時差不再使用
+    const ALERT_CLOCK_MIN_MS = 60 * 1000;
+            // 60 秒以內當成網路延遲，不校正
+    const ALERT_CLOCK_MAX_MS = 24 * 3600 * 1000;
+     // 差超過 24 小時當成資料有問題，不校正（避免早就失效的示警重新出現）
+    const ALERT_CLOCK_KEEP_MS = 7 * 24 * 3600 * 1000;
+ // 算出來超過 7 天的時差不再使用
     // 純函式：收到一次 getAlerts 回應後，時差要設成多少。回傳 { action: 'set', offset }、{ action: 'clear' } 或 { action: 'keep' }
     function computeAlertClockOffset(json, recvAt) {
       if (!json || json.ok !== true || json.cached !== false) return { action: 'keep' }; // 只用現抓的；欄位不在就不算（工程顧問）
@@ -383,18 +387,15 @@
 
 
     // ================= 示警三態：有示警／無示警／無法確認（D-01、D-02、D-06） =================
-    const ALERT_FRESH_MS = 15 * 60 * 1000;   // 資料超過 15 分鐘就不可顯示「無示警」（災防顧問 2026-11-16 定）
-    const ALERT_FEED_LIMIT = 30;             // 舊後端只回傳 30 則；新後端會回傳 limit 與 truncated
-    const ALERT_FETCH_TIMEOUT_MS = 6000;     // D-06 外部查詢逾時
+    const ALERT_FRESH_MS = 15 * 60 * 1000;
+   // 資料超過 15 分鐘就不可顯示「無示警」（災防顧問 2026-11-16 定）
+    const ALERT_FEED_LIMIT = 30;
+             // 舊後端只回傳 30 則；新後端會回傳 limit 與 truncated
+    const ALERT_FETCH_TIMEOUT_MS = 6000;
+     // D-06 外部查詢逾時
     const ALERT_SOURCE_HTML = '資料來源：<a href="https://alerts.ncdr.nat.gov.tw/" target="_blank" rel="noopener">國家災害防救科技中心（NCDR）示警資料</a>。本頁不取代手機災防告警與政府廣播。';
     let alertsMeta = { fetchedAt: '', lastAttemptOk: null, anomaly: false };
     let alertsLoading = false;
-
-    function escapeHtml(value) {
-      return String(value == null ? '' : value).replace(/[&<>"']/g, ch => (
-        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
-      ));
-    }
 
     // 使用者與外部資料不拼進 onclick（S-01，② #3）：按鈕只放 data-act 與 data-*（值用 escapeHtml），由這裡統一處理
     const DATA_ACTIONS = {
@@ -476,17 +477,6 @@
 
     function saveAlertsMeta() {
       localStorage.setItem(STORAGE_KEYS.ALERTS_META, JSON.stringify(alertsMeta));
-    }
-
-    // 今天只寫時分；不是今天要加日期，避免把昨天的資料看成今天的
-    function formatAlertTime(isoStr, nowMs = Date.now()) {
-      const d = new Date(isoStr);
-      if (!isoStr || isNaN(d.getTime())) return '';
-      const pad = n => String(n).padStart(2, '0');
-      const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-      const now = new Date(nowMs);
-      const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
-      return sameDay ? hm : `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${hm}`;
     }
 
     function isAlertDataFresh() {

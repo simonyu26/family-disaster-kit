@@ -99,6 +99,7 @@ problems.forEach(p => console.log('  - ' + p));
 //   4b. emergency.js 裡用到的所有名稱（包括函式裡面）只能來自 core.js 或 emergency.js；要用平時功能一律寫 callOptional('名稱')
 //   4c. callOptional('名稱') 的名稱要真的是其他檔的頂層函式（打錯字就會默默失效）
 //   4d. 緊急模式畫面上的 onclick 等，只能呼叫 core／emergency 的函式；平時功能的按鈕列在 EM_AREA_OPTIONAL，壞掉時只影響那顆按鈕
+//   4b'. core.js 只能用到自己的名稱
 //   4e. core.js 載入當下不碰畫面、不連網、不會丟錯：頂層只有宣告；初始值只能呼叫 readStored／readStoredJson
 const CORE = files.indexOf('js/core.js'), EM = files.indexOf('js/emergency.js');
 ok(CORE === 0 && EM === 1, `載入順序是 core.js → emergency.js → 其他（目前：${files.slice(0, 2).join(' → ')}）`);
@@ -126,7 +127,7 @@ if (CORE === 0 && EM === 1) {
     const local = n => scopes.some(sc => sc.has(n));
     switch (node.type) {
       case 'Identifier':
-        if (!local(node.name) && !emOk(node.name)) bad.set(node.name, `${files[declIn.get(node.name)]}（emergency.js 第 ${node.loc.start.line} 行）`);
+        if (!local(node.name) && !allowed(node.name)) bad.set(node.name, `${files[declIn.get(node.name)]}（${checking} 第 ${node.loc.start.line} 行）`);
         return;
       case 'FunctionDeclaration': case 'FunctionExpression': case 'ArrowFunctionExpression': {
         const sc = new Set();
@@ -166,8 +167,13 @@ if (CORE === 0 && EM === 1) {
     else if (p.type === 'ArrayPattern') p.elements.forEach(e => strictPattern(e, scopes));
     else if (p.type === 'RestElement') strictPattern(p.argument, scopes);
   }
+  let allowed = emOk, checking = 'emergency.js';
   asts[EM].body.forEach(st => strict(st, []));
   ok(bad.size === 0, `emergency.js 只用到 core.js 和自己的名稱${bad.size ? '：' + [...bad].map(([n, w]) => `${n} 來自 ${w}`).join('、') : ''}`);
+  // core.js 更嚴格：只能用自己的名稱（工程顧問 PR 95 建議）
+  bad.clear(); allowed = n => { const j = declIn.get(n); return j === undefined || j === CORE; }; checking = 'core.js';
+  asts[CORE].body.forEach(st => strict(st, []));
+  ok(bad.size === 0, `core.js 只用到自己的名稱${bad.size ? '：' + [...bad].map(([n, w]) => `${n} 來自 ${w}`).join('、') : ''}`);
 
   const optional = [...srcs[EM].matchAll(/\bcallOptional\(\s*'([A-Za-z_$][\w$]*)'/g)].map(m => m[1]);
   const notFn = optional.filter(n => !fnNode.has(n) || fnNode.get(n).file <= EM);

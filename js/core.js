@@ -62,6 +62,7 @@
 
     let contactsData = readStoredJson(STORAGE_KEYS.CONTACTS, []);
     let localHealthMap = readStoredJson(STORAGE_KEYS.LOCAL_HEALTH, {});
+    let privacyRevealed = false; // maskText／maskPhone 會用到，放在 core.js（v3.0 PR D）
 
 
     function getGasPin() { return localStorage.getItem(STORAGE_KEYS.GAS_PIN) || ''; }

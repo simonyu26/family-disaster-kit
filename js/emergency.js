@@ -2,7 +2,6 @@
     // 這個檔只能用到 js/core.js 和自己宣告的名稱（CI 檢查）；要用平時功能一律經過 callOptional()，
     // 所以其他檔沒載入或出錯時，緊急模式照樣能進入、能用、能結束（D-05，災防顧問 v3.0 諮詢第 3 點）。
 
-    let privacyRevealed = false;
     let tqTimer = null;
     // 止血帶 2 小時（工項 43，災防顧問定稿，審閱 2026-11-21）。出處（D-03）：
     // Shackelford SA 等，TCCC Guidelines Change 14-02，J Spec Oper Med 15(1), 2015：「2 hours is generally considered a safe duration」
@@ -550,6 +549,7 @@
     }
 
 
+    const DECISION_UNAVAILABLE_MSG = '⚠️ 判定結果暫時無法顯示。上面紅線任一項成立，就立即撤離；不確定時，請聽從消防人員、里長或廣播的指示。';
     function renderPlanTab() {
       const stEl = document.getElementById('privacy-status-text');
       const btnEl = document.getElementById('btn-toggle-privacy');
@@ -567,11 +567,17 @@
       renderFamilyIdCards();
       renderContactsGraph();
       renderRallyHierarchy();
-      callOptional('loadDecisionAndReunify');
+      // 避難判定結果由 js/plan.js 畫；那個檔沒載入或出錯時結果區不可空白（災防顧問 PR 95 必改，D-01）
+      if (!callOptional('loadDecisionAndReunify') || typeof window.renderDecisionResult !== 'function') {
+        const decBox = document.getElementById('decision-result-box');
+        if (decBox && !decBox.textContent.trim()) { decBox.className = 'decision-result warn'; decBox.textContent = DECISION_UNAVAILABLE_MSG; }
+      }
       callOptional('renderDrillStatus');
     }
 
 
+    // 醫療卡、聯絡人、集合點卡片上的 data-act 按鈕（編輯成員、移出、編輯／刪除聯絡人、地圖查看）由 js/alerts.js 的 DATA_ACTIONS 處理，
+    // 屬平時功能：那個檔壞掉時只有這些按鈕沒反應，卡片內容和撥號連結照樣能用（工程顧問 PR 95 建議）
     function renderFamilyIdCards() {
       const box = document.getElementById('family-idcards-box');
       if (!box) return;

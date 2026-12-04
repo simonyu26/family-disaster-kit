@@ -207,6 +207,9 @@ test('改版後離線：舊版載入、換新檔案連網載入一次、再斷�
 // 檢查：用畫面上的按鈕進入緊急模式並跑完整檢查；再模擬「緊急模式中重新開 App」；緊急模式自己的檔（core、emergency）不可丟錯。
 const EMERGENCY_FILES = ['js/core.js', 'js/emergency.js'];
 const LOCAL_JS = [...fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').matchAll(/<script\b[^>]*\bsrc\s*=\s*["']\.\/(js\/[^"'?#]+\.js)/gi)].map(m => m[1]);
+// 不開 Service Worker：它自己抓檔案、自己快取，page.route 擋不到，重新開 App 時會拿到快取裡沒壞的檔
+test.describe('一個檔壞掉', () => {
+test.use({ serviceWorkers: 'block' });
 for (const broken of LOCAL_JS.filter(f => !EMERGENCY_FILES.includes(f))) {
   for (const mode of ['擋掉', '出錯']) {
     test(`${mode} ${broken}：緊急模式照樣能用`, async ({ page, browserName }) => {
@@ -228,7 +231,13 @@ for (const broken of LOCAL_JS.filter(f => !EMERGENCY_FILES.includes(f))) {
       await expect(page.locator('#guide-sop-pane')).toBeVisible();
       await expect(page.locator('#guide-sop-pane .sos-triage-btn')).toHaveCount(4);
       await expect(page.locator('#btn-em-end')).toBeVisible();
+      // 避難判定結果區不可空白；plan.js 沒載入時顯示白話提示（災防顧問 PR 95 必改）
+      await page.evaluate(() => setGuideSubMode('plan'));
+      const dec = (await page.locator('#decision-result-box').textContent()).trim();
+      expect(dec.length, '避難判定結果區不可空白').toBeGreaterThan(0);
+      if (broken === 'js/plan.js' && mode === '擋掉') expect(dec).toBe('⚠️ 判定結果暫時無法顯示。上面紅線任一項成立，就立即撤離；不確定時，請聽從消防人員、里長或廣播的指示。');
       expect(emErrors, emErrors.join('\n')).toEqual([]);
     });
   }
 }
+});

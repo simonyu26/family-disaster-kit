@@ -22,7 +22,7 @@ function openFamilySpreadsheet() {
 }
 
 // 後端版本號（WP-06）：每次請擁有者重貼 Code.gs 都要加一，並寫進 CHANGELOG 的 [gas] 標題
-const BACKEND_VERSION = 'v1.10';
+const BACKEND_VERSION = 'v1.11';
 
 const PIN_MIN_LENGTH = 6;
 const PIN_MAX_FAILURES = 10;           // 10 分鐘內猜錯 10 次就鎖定（#14：全域計數可被外人故意鎖住，放寬門檻）
@@ -432,9 +432,7 @@ function handleWriteAction(action, payload, auth) {
   }
 
   if (action === 'setGeminiKey') {
-    const cleanKey = String(payload.apiKey || '').trim();
-    if (cleanKey) PropertiesService.getScriptProperties().setProperty('GEMINI_API_KEY', cleanKey);
-    return { ok: true, hasGeminiKey: !!cleanKey, serverTime: new Date().toISOString() };
+    return setGeminiKeyOnce(payload.apiKey);
   }
 
   if (action === 'recognizeLabel') {
@@ -2051,6 +2049,30 @@ function getNearbyAeds(centerLat, centerLng) {
 /**
  * ================= v2.6 拍標籤辨識物資效期與規格（Gemini Vision API 代理） =================
  */
+// AI 辨識金鑰與照片的限制（審查檔 V6）
+// 金鑰只能從 App 設定一次；已經有金鑰時不讓任何持通行碼的人覆蓋（避免被換成別人的金鑰或清掉），
+// 要更換由管理者在 GAS 編輯器的指令碼屬性修改。
+const GEMINI_KEY_MAX_LENGTH = 200;
+const LABEL_IMAGE_MAX_B64 = 2000000;   // base64 約 2,000,000 字，約 1.5 MB；前端已縮圖，正常不會超過
+const LABEL_HINT_MAX_LENGTH = 50;
+
+function setGeminiKeyOnce(apiKey) {
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('GEMINI_API_KEY')) {
+    return { ok: false, code: 'GEMINI_KEY_EXISTS', hasGeminiKey: true,
+      error: '雲端已經設定 AI 辨識金鑰，App 上不能更換。要更換請由管理者到 GAS「專案設定 ＞ 指令碼屬性」修改 GEMINI_API_KEY' };
+  }
+  const cleanKey = String(apiKey || '').trim();
+  if (!cleanKey) {
+    return { ok: false, code: 'INVALID_KEY', hasGeminiKey: false, error: '請輸入 AI 辨識金鑰' };
+  }
+  if (cleanKey.length > GEMINI_KEY_MAX_LENGTH || !/^[A-Za-z0-9_-]+$/.test(cleanKey)) {
+    return { ok: false, code: 'INVALID_KEY', hasGeminiKey: false, error: '金鑰格式不正確，請確認是否完整複製，沒有多餘的空白或文字' };
+  }
+  props.setProperty('GEMINI_API_KEY', cleanKey);
+  return { ok: true, hasGeminiKey: true, serverTime: new Date().toISOString() };
+}
+
 function recognizeItemLabelByGemini(imageBase64, hintItemName) {
   const apiKey = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY') || '';
   if (!apiKey) {
@@ -2058,6 +2080,13 @@ function recognizeItemLabelByGemini(imageBase64, hintItemName) {
   }
   const cleanB64 = String(imageBase64 || '').replace(/^data:image\/[a-zA-Z]+;base64,/, '');
   if (!cleanB64) return { ok: false, error: '未收到影像資料' };
+  if (cleanB64.length > LABEL_IMAGE_MAX_B64) {
+    return { ok: false, code: 'IMAGE_TOO_LARGE', error: '照片太大，這次沒有辨識。請重新拍一張，或直接從下方選單選規格與效期' };
+  }
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(cleanB64)) {
+    return { ok: false, code: 'INVALID_IMAGE', error: '照片資料不完整，這次沒有辨識。請重新拍一張' };
+  }
+  hintItemName = String(hintItemName || '').slice(0, LABEL_HINT_MAX_LENGTH);
 
   const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey);
   const promptText = '請辨識這張防災物資包裝或營養標示照片（參考品名：' + hintItemName + '），擷取並僅回傳 JSON 格式：' +

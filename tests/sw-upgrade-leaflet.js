@@ -1,0 +1,10 @@
+const {chromium}=require('playwright');const fs=require('fs');const [S,R]=process.argv.slice(2);
+(async()=>{const b=await chromium.launch();const ctx=await b.newContext();
+await ctx.route(/unpkg\.com|cdnjs\.cloudflare\.com/,r=>r.fulfill({status:200,contentType:r.request().url().endsWith('.css')?'text/css':'application/javascript',body:'/*stub*/'}));
+const p=await ctx.newPage();
+const st=async l=>{await p.waitForTimeout(2500);const r=await p.evaluate(async()=>{const ks=await caches.keys();const out={};for(const k of ks){const c=await caches.open(k);out[k]=(await c.keys()).map(x=>x.url.replace(location.origin,'')).filter(u=>/vendor|unpkg/.test(u));}return {ver:APP_VERSION,L:typeof L!=='undefined'&&L.version,ctrl:navigator.serviceWorker.controller&&navigator.serviceWorker.controller.scriptURL.replace(location.origin,''),caches:out};});console.log(l,JSON.stringify(r));};
+await p.goto('http://localhost:8770/index.html');await st('0-old');await p.reload();await st('0-old-reload');
+fs.cpSync(`${R}/vendor`,`${S}/swsite/vendor`,{recursive:true});for(const f of ['index.html','sw.js']) fs.copyFileSync(`${R}/${f}`,`${S}/swsite/${f}`);
+await p.reload();await st('1-new-first');await p.reload();await st('1-new-second');
+await ctx.setOffline(true);await p.reload();await st('2-offline');
+await b.close();})();

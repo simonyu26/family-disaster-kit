@@ -25,7 +25,7 @@
 
 * **金鑰只能從 App 設定一次（審查檔 V6）**：`setGeminiKey` 原本讓任何持通行碼的人覆寫或清空 Gemini 金鑰。現在雲端已有金鑰時一律拒絕（`GEMINI_KEY_EXISTS`），提示請管理者到 GAS「指令碼屬性」更換；第一次設定時檢查格式（只收英數、`_`、`-`，最多 200 字），不合就不寫入。前端照舊顯示後端的白話訊息，不用改。
 * **照片大小上限**：`recognizeLabel` 的照片 base64 超過約 2,000,000 字（約 1.5 MB）或不是合法 base64 時，不送 Gemini，回白話訊息（`IMAGE_TOO_LARGE`、`INVALID_IMAGE`），避免耗用辨識額度。前端本來就會先縮圖，正常使用不受影響。參考品名最多取 50 字。
-* `BACKEND_VERSION` 改為 `v1.11`；新增測試 `tests/gas-gemini-limits.js`。
+* `BACKEND_VERSION` 改為 `v1.11`；新增測試 `tests/gas-gemini-limits.js`。既有測試 `tests/gas-batch-skip.js` 的版本檢查改成「v1.10 或更新」，避免升版後誤報失敗。
 
 ## [v2.9.39] - 2026-11-27（緊急頁 AED 沒資料時的提示，符號跟按鈕一致 — 已上線：2026-11-30 14:51 合併，GitHub Pages 14:52 部署，main 4e0aa92）
 

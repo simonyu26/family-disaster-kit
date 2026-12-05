@@ -75,5 +75,22 @@ ok(assets.has('./') && assets.has('./index.html'), '預存清單含首頁');
 // 反過來：清單裡的每一個檔案都要存在，否則 SW 整批安裝失敗
 for (const a of assets) if (a !== './') ok(fs.existsSync(path.join(ROOT, a)), `預存清單裡的檔案存在：${a}`);
 
+// 4. 版號（工程顧問 v3.0 諮詢第四節 (c)）：拆出去的 css／js 網址寫死 ?v=版號，必須等於 APP_VERSION；
+//    sw.js 預存清單要用一模一樣的帶版號網址（'./css/app.css?v=' + APP_VERSION），caches.match 才找得到
+const verSrc = fs.existsSync(path.join(ROOT, 'js/core.js')) ? read('js/core.js') + html : html;
+const APP_VERSION = (verSrc.match(/const APP_VERSION = '([^']+)'/) || [])[1];
+ok(!!APP_VERSION, `讀到 APP_VERSION（${APP_VERSION}）`);
+const localRefs = [
+  ...[...html.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map(m => m[1]),
+  ...[...html.matchAll(/<link\b[^>]*\brel\s*=\s*["']stylesheet["'][^>]*\bhref\s*=\s*["']([^"']+)["']/gi)].map(m => m[1])
+].filter(u => { const n = norm(u); return n && n !== './' && !n.startsWith('./vendor/') && /\.(css|js)$/.test(n); });
+for (const u of localRefs) {
+  const v = (u.match(/[?&]v=([^&#]+)/) || [])[1];
+  ok(v === APP_VERSION, `index.html 的 ${u}：?v= 等於 APP_VERSION（${APP_VERSION}）`);
+  const p = norm(u);
+  ok(sw.includes(`'${p}?v=' + APP_VERSION`), `sw.js 預存清單用帶版號的網址：'${p}?v=' + APP_VERSION`);
+}
+for (const m of html.matchAll(/[?&]v=(v[0-9A-Za-z.\-]+)/g)) ok(m[1] === APP_VERSION, `index.html 裡寫死的版號 ${m[1]} 等於 APP_VERSION`);
+
 console.log(fail ? `${fail} FAIL` : 'ALL PASS');
 process.exit(fail ? 1 : 0);

@@ -8,6 +8,12 @@
  *   FAMILY_PIN          （必填）家庭通行碼，至少 6 碼；未設定時除公開情資外一律拒絕存取
  *   GEMINI_API_KEY      （選填）拍標籤辨識用
  * 公開 repo 不放試算表 ID、真實人名與金鑰（S-08），一律由指令碼屬性讀取。
+ *
+ * 安全守則（審查檔 A5、A6 以此結案，2026-12-04 擁有者決定）：
+ *   1. GAS 專案和家庭試算表只分享給擁有者本人，不要加家人或其他人當編輯者；家人只用 App。
+ *   2. 「指令碼屬性」裡的家庭通行碼，專案編輯者都看得到（通行碼以原文存放，不是加密）。
+ *   3. 家庭通行碼不要和銀行、手機或其他帳號的密碼相同。
+ *   4. 懷疑通行碼外流時，用 App 的「更換通行碼」換掉，再通知家人在各自手機上改成新碼。
  */
 
 /**
@@ -22,7 +28,7 @@ function openFamilySpreadsheet() {
 }
 
 // 後端版本號（WP-06）：每次請擁有者重貼 Code.gs 都要加一，並寫進 CHANGELOG 的 [gas] 標題
-const BACKEND_VERSION = 'v1.11';
+const BACKEND_VERSION = 'v1.12';
 
 const PIN_MIN_LENGTH = 6;
 const PIN_MAX_FAILURES = 10;           // 10 分鐘內猜錯 10 次就鎖定（#14：全域計數可被外人故意鎖住，放寬門檻）
@@ -100,6 +106,7 @@ function authFailureOutput(auth, wrongPinMessage) {
   return createJsonOutput({ ok: false, authRequired: true, error: wrongPinMessage });
 }
 
+const UNKNOWN_ACTION_MSG = '這個操作目前雲端不支援，這次沒有寫入。請重新整理 App 更新到最新版後再試一次';
 const READ_ACTIONS = ['getAll', 'getLocations', 'getContacts', 'getPlacePhoto'];
 const GET_READ_DISABLED_MSG = '這個讀取方式已經停用。請重新整理 App，更新到最新版後再同步。';
 const READ_PIN_ERROR = '請輸入正確的家庭通行碼以同步雲端資料';
@@ -439,7 +446,8 @@ function handleWriteAction(action, payload, auth) {
     return recognizeItemLabelByGemini(payload.imageBase64, payload.itemName || '');
   }
 
-  return { ok: false, error: '未知的操作類型：' + action };
+  // 不帶出動作名稱原文（U-03）；多半是舊版 App 或新版 App 遇到舊後端
+  return { ok: false, code: 'UNKNOWN_ACTION', error: UNKNOWN_ACTION_MSG };
 }
 // 重送防重複（v1.7）：前端每個寫入帶一個 reqId，逾時或斷線重送時同一個 reqId 只寫一次。
 // CacheService 是盡力而為：最多存 6 小時，而且 Google 可能提早清掉。清掉後重送仍可能重複新增，

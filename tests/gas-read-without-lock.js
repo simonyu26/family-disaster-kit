@@ -31,7 +31,7 @@ for(const action of ['getAll','getLocations','getContacts']){
  r=call({action:'getAll',pin:'TESTPIN99'});ok(!r.ok&&r.locked,'2b 鎖定期間正確通行碼也不接受');}
 // 3. 寫入：照舊等全域鎖並釋放
 {const {log,call}=makeCtx();const r=call({action:'noSuchAction',pin:'TESTPIN99'});
- ok(!r.ok&&/未知的操作類型/.test(r.error)&&log.waitLock===1&&log.release===1,`3 寫入類：照舊等鎖、釋放 ${JSON.stringify(log)}`);}
+ ok(!r.ok&&r.code==='UNKNOWN_ACTION'&&log.waitLock===1&&log.release===1,`3 寫入類：照舊等鎖、釋放 ${JSON.stringify(log)}`);}
 {const {log,call}=makeCtx();const r=call({action:'noSuchAction',pin:'WRONG'});
  ok(!r.ok&&r.authRequired&&log.waitLock===1&&log.tryLock===0,`3 寫入類猜錯：在鎖內計數，不重複取鎖 ${JSON.stringify(log)}`);}
 // 4. 本文不是 JSON：回錯誤，不等鎖

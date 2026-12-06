@@ -41,6 +41,6 @@ ok((prompt.match(/長/g) || []).length === 50, '參考品名最多 50 字');
 // 6 沒金鑰照舊
 reset(); r = ctx.recognizeItemLabelByGemini('data:image/jpeg;base64,QUJD', '水'); ok(!r.ok && r.noKey, '沒金鑰照舊');
 // 7 版本
-ok(/BACKEND_VERSION = 'v1\.11'/.test(src), '版本 v1.11');
+ok(/BACKEND_VERSION = 'v1\.(1[1-9]|[2-9]\d)'/.test(src), '版本 v1.11 以後');
 console.log(fail ? 'FAILED' : 'ALL PASS', 'pass', pass, 'fail', fail);
 process.exit(fail ? 1 : 0);

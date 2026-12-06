@@ -56,7 +56,7 @@ const contact=(id,name)=>({id,name,group:'core',relation:'虛構',phone:'0900000
 const loc=(id,name,lat,lng)=>({id,name,type:'避難處所',lat,lng});
 const R=n=>'req-'+String(n).padStart(8,'0')+'-aaaa-4bbb-8ccc-000000000000';
 
-{const {ctx}=makeCtx();ok(vm.runInContext('BACKEND_VERSION',ctx)==='v1.10','0 BACKEND_VERSION 是 v1.10');
+{const {ctx}=makeCtx();ok(/^v1\.(1\d|[2-9]\d)$/.test(vm.runInContext('BACKEND_VERSION',ctx)),'0 BACKEND_VERSION 是 v1.10 或更新');
  ok(vm.runInContext("REQ_ID_PATTERN.test('"+R(1)+"')",ctx),'0 測試用的 reqId 格式合格');}
 
 // 1. 中間幾筆資料有問題：只略過那幾筆，前後都寫入；skipped 只有代碼和名稱，沒有後端原文

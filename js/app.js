@@ -297,7 +297,8 @@
       if (fallbackMsg) showToast(fallbackMsg, 'warn');
     }
 
-    async function postToGas(payload) {
+    // opts.quietSlow：不跳「比較慢／不確定有沒有存到」，由呼叫的人自己計時（離線補傳一輪各最多一次，工程顧問）
+    async function postToGas(payload, opts = {}) {
       const url = getGasUrl();
       if (!url) throw new Error('尚未設定 GAS API 網址');
       // 這組通行碼已被拒絕：不送出，直接當作通行碼錯誤（改通行碼本身除外）
@@ -311,8 +312,8 @@
       const finalPayload = Object.assign({}, payload, { pin: getGasPin() });
       // 寫入不中止，只在久等時告訴使用者狀態（D-06）
       let unsureShown = false;
-      const slowTimer = setTimeout(() => showToast(GAS_WRITE_SLOW_MSG), GAS_WRITE_SLOW_MS);
-      const unsureTimer = setTimeout(() => { unsureShown = true; showToast(GAS_WRITE_UNSURE_MSG, 'warn', { sticky: true }); }, GAS_WRITE_UNSURE_MS);
+      const slowTimer = opts.quietSlow ? null : setTimeout(() => showToast(GAS_WRITE_SLOW_MSG), GAS_WRITE_SLOW_MS);
+      const unsureTimer = opts.quietSlow ? null : setTimeout(() => { unsureShown = true; showToast(GAS_WRITE_UNSURE_MSG, 'warn', { sticky: true }); }, GAS_WRITE_UNSURE_MS);
       let res;
       try {
         res = await fetch(url, {
@@ -413,8 +414,20 @@
     }
 
 
+    // 離線補傳分批送（工項 70 前端，v3.0.1）：每批 FLUSH_BATCH_SIZE 筆，依原順序、一批送完才送下一批。
+    // 每批成功只用 reqId 移除那一批；任一批失敗（斷線、通行碼、後端拒絕）就停，這批和後面的都留在佇列。
+    // 先用 50 筆：副執行長估計 100 筆可能超過 60 秒（估計，未實測；實測工具 tools/bench-batchsync.gs）。量到結果後只改這個數字，後端上限是 100 筆。
+    const FLUSH_BATCH_SIZE = 50;
+    let flushRunning = null; // 進行中的補傳；同一時間只跑一次（工程顧問）
+
     // manual：使用者自己按「同步」或「待同步」標籤。通行碼被拒絕過時，只有手動才會再試一次（工程顧問）。
-    async function flushOfflineQueue(manual = false) {
+    function flushOfflineQueue(manual = false) {
+      if (flushRunning) return flushRunning; // 已經在送：不重複送，等同一輪結束（送出期間新進佇列的資料，這一輪會接著送）
+      flushRunning = runOfflineFlush(manual).finally(() => { flushRunning = null; });
+      return flushRunning;
+    }
+
+    async function runOfflineFlush(manual) {
       if (offlineQueue.length === 0 || !navigator.onLine || !getGasUrl()) return;
       if (manual) clearPinRejected();
       else if (isPinRejected()) return;
@@ -423,40 +436,77 @@
         offlineQueue.forEach(ensureReqId);
         localStorage.setItem(STORAGE_KEYS.QUEUE, JSON.stringify(offlineQueue));
       }
-      const toSend = [...offlineQueue];
-      try {
-        const res = await postToGas({ action: 'batchSync', actions: toSend });
-        // 物資名稱要在雲端資料覆蓋本機之前查好
-        const skipped = Array.isArray(res.skipped) ? res.skipped : [];
-        const oldItems = (globalData && globalData.items) || [];
-        const nameOfRow = row => { const it = oldItems.find(i => i.row === row); return (it && it.name) || '1 項物資'; }; // 查不到時不顯示列號（工程顧問）
-        // 地點的動作（v2.9.30）另外提示，不顯示後端原文（可能是英文系統訊息，U-03）
-        const placeSkipped = skipped.filter(sk => sk && PLACE_QUEUE_ACTIONS.includes(sk.action));
-        const otherSkipped = skipped.filter(sk => isOtherSkipped(sk));
-        const itemSkipped = skipped.filter(sk => !(sk && PLACE_QUEUE_ACTIONS.includes(sk.action)) && !isOtherSkipped(sk));
-        const msgs = [];
-        if (itemSkipped.length) msgs.push(syncSkippedBatchMessage(itemSkipped, toSend.length - placeSkipped.length - otherSkipped.length, nameOfRow));
-        if (placeSkipped.length) msgs.push(`⚠️ 離線時改的存放地點有 ${placeSkipped.length} 筆沒有存到雲端：可能家人已經刪掉或改過那個地點。已重新同步，請確認地點清單後再改一次。`);
-        if (otherSkipped.length) msgs.push(otherSkippedMessage(otherSkipped));
-        const skippedMsg = msgs.join('\n');
-        offlineQueue = [];
-        localStorage.setItem(STORAGE_KEYS.QUEUE, '[]');
+      // 物資名稱要在雲端資料覆蓋本機之前查好
+      const oldItems = (globalData && globalData.items) || [];
+      const nameOfRow = row => { const it = oldItems.find(i => i.row === row); return (it && it.name) || '1 項物資'; }; // 查不到時不顯示列號（工程顧問）
+      let sentCount = 0;
+      const skipped = [];
+      let lastRes = null;
+      let failErr = null;
+      // 「比較慢」「不確定有沒有存到」：每批各自計時，但一輪補傳各最多顯示一次（工程顧問）
+      let slowShown = false, unsureShown = false;
+      // 送出期間又有新改動進佇列：送完手上這批後接著送，直到佇列空了或有一批失敗
+      while (offlineQueue.length > 0 && !failErr) {
+        const batch = offlineQueue.slice(0, FLUSH_BATCH_SIZE);
+        const slowTimer = setTimeout(() => { if (!slowShown) { slowShown = true; showToast(GAS_WRITE_SLOW_MSG); } }, GAS_WRITE_SLOW_MS);
+        const unsureTimer = setTimeout(() => { if (!unsureShown) { unsureShown = true; showToast(GAS_WRITE_UNSURE_MSG, 'warn', { sticky: true }); } }, GAS_WRITE_UNSURE_MS);
+        let res;
+        try {
+          res = await postToGas({ action: 'batchSync', actions: batch }, { quietSlow: true });
+        } catch (err) {
+          failErr = err; // 這批（包括不確定有沒有存到的）和後面的都留在佇列；重送時後端用 reqId 略過已寫入的（災防條件二）
+        } finally {
+          clearTimeout(slowTimer);
+          clearTimeout(unsureTimer);
+        }
+        if (failErr) break;
+        // 只移除這一批（用 reqId），不是清空、也不是砍前幾筆：送出期間新進佇列的資料不會被誤刪
+        const sentIds = new Set(batch.map(q => q.reqId));
+        offlineQueue = offlineQueue.filter(q => !sentIds.has(q.reqId));
+        try { localStorage.setItem(STORAGE_KEYS.QUEUE, JSON.stringify(offlineQueue)); } catch (e) { /* 存檔空間滿：記憶體照樣移除；重開頂多重送一批，後端用 reqId 略過 */ }
         updatePendingBadge();
-        if (res.inventory) { globalData = res.inventory; localStorage.setItem(STORAGE_KEYS.DATA, JSON.stringify(globalData)); }
-        setSnapshotsData(res.snapshots);
-        if (res.members) { membersMap = res.members; localStorage.setItem(STORAGE_KEYS.MEMBERS, JSON.stringify(membersMap)); }
-        if (res.locations) { locationsData = res.locations; localStorage.setItem(STORAGE_KEYS.LOCATIONS, JSON.stringify(locationsData)); }
-        if (res.contacts) { contactsData = res.contacts; localStorage.setItem(STORAGE_KEYS.CONTACTS, JSON.stringify(contactsData)); }
-        setPlacesData(res.places);
-        localStorage.setItem(STORAGE_KEYS.LAST_SYNC, res.serverTime || new Date().toISOString());
-        updateLastSyncText();
-        renderParty(); renderInventory(); renderCampTab(); renderPlanTab();
-        if (currentTab === 'map') renderMapLocations();
-        if (skippedMsg) showToast(skippedMsg, 'warn', { sticky: true });
-        else showToast(`✅ 已補傳 ${toSend.length} 筆離線變更`, 'success');
-      } catch (err) {
-        writeFailToast(err, '⚠️ 部分離線資料補傳失敗，稍後再試');
+        sentCount += batch.length;
+        if (Array.isArray(res.skipped)) skipped.push(...res.skipped);
+        lastRes = res;
       }
+      // 最後有回應了，就收起「不確定有沒有存到」
+      if (unsureShown) document.querySelectorAll('#toast-container .toast-sticky').forEach(t => { if (t.textContent.startsWith(GAS_WRITE_UNSURE_MSG)) t.remove(); });
+
+      // 地點的動作（v2.9.30）另外提示，不顯示後端原文（可能是英文系統訊息，U-03）
+      const placeSkipped = skipped.filter(sk => sk && PLACE_QUEUE_ACTIONS.includes(sk.action));
+      const otherSkipped = skipped.filter(sk => isOtherSkipped(sk));
+      const itemSkipped = skipped.filter(sk => !(sk && PLACE_QUEUE_ACTIONS.includes(sk.action)) && !isOtherSkipped(sk));
+      const msgs = [];
+      if (itemSkipped.length) msgs.push(syncSkippedBatchMessage(itemSkipped, sentCount - placeSkipped.length - otherSkipped.length, nameOfRow));
+      if (placeSkipped.length) msgs.push(`⚠️ 離線時改的存放地點有 ${placeSkipped.length} 筆沒有存到雲端：可能家人已經刪掉或改過那個地點。已重新同步，請確認地點清單後再改一次。`);
+      if (otherSkipped.length) msgs.push(otherSkippedMessage(otherSkipped));
+
+      if (failErr) {
+        // 有一批沒送成：不用雲端回應覆蓋本機（佇列裡還有資料），一輪只出一則總結（災防條件三）
+        if (sentCount === 0 || failErr.code === 'AUTH') {
+          writeFailToast(failErr, '⚠️ 部分離線資料補傳失敗，稍後再試');
+          return;
+        }
+        // 部分成功：先講沒存到的（災防順序，使用者顧問用字）
+        msgs.unshift(`⚠️ 離線時改的資料，還有 ${offlineQueue.length} 筆還沒存到雲端（已經存好 ${sentCount} 筆）。這些資料還在這支手機上，連上網路後按「同步」，會接著送。`);
+        showToast(msgs.join('\n'), 'warn', { sticky: true });
+        return;
+      }
+      if (!lastRes) return;
+      // 全部送完、佇列空了：才用最後一次成功的雲端回應更新本機
+      if (lastRes.inventory) { globalData = lastRes.inventory; localStorage.setItem(STORAGE_KEYS.DATA, JSON.stringify(globalData)); }
+      setSnapshotsData(lastRes.snapshots);
+      if (lastRes.members) { membersMap = lastRes.members; localStorage.setItem(STORAGE_KEYS.MEMBERS, JSON.stringify(membersMap)); }
+      if (lastRes.locations) { locationsData = lastRes.locations; localStorage.setItem(STORAGE_KEYS.LOCATIONS, JSON.stringify(locationsData)); }
+      if (lastRes.contacts) { contactsData = lastRes.contacts; localStorage.setItem(STORAGE_KEYS.CONTACTS, JSON.stringify(contactsData)); }
+      setPlacesData(lastRes.places);
+      localStorage.setItem(STORAGE_KEYS.LAST_SYNC, lastRes.serverTime || new Date().toISOString());
+      updateLastSyncText();
+      renderParty(); renderInventory(); renderCampTab(); renderPlanTab();
+      if (currentTab === 'map') renderMapLocations();
+      const skippedMsg = msgs.join('\n');
+      if (skippedMsg) showToast(skippedMsg, 'warn', { sticky: true });
+      else showToast(`✅ 離線時改的資料，${sentCount} 筆都已經存到雲端。`, 'success');
     }
 
 

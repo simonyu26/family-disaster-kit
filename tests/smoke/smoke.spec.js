@@ -308,6 +308,19 @@ test.describe('離線補傳分批', () => {
     expect(errors, errors.join('\n')).toEqual([]);
   });
 
+  test('送了幾批後才遇到通行碼錯誤：總結寫出已存和沒存的筆數，也說明通行碼', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', '只在 Chromium 跑以節省 CI 時間');
+    const { posts, errors } = await setup(page, 250, n => (n === 3 ? { ok: false, authRequired: true, error: '通行碼錯誤' } : { ok: true, skipped: [] }));
+    await page.evaluate(() => flushOfflineQueue(true));
+    expect(posts.length).toBe(3);
+    expect(await queueIds(page)).toEqual(ids(101, 250));
+    const t = await toastText(page);
+    expect(t).toContain('還有 150 筆還沒存到雲端（已經存好 100 筆）');
+    expect(t).toContain(await page.evaluate(() => PIN_WRONG_WRITE_MSG));
+    expect(await page.locator('#toast-container .toast-sticky').count()).toBe(1);
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+
   test('送出期間新改的資料不會被清掉；重複觸發只跑一輪', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', '只在 Chromium 跑以節省 CI 時間');
     let release;

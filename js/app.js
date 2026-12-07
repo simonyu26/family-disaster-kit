@@ -287,11 +287,14 @@
     }
     function isAuthFailure(json) { return !!(json && (json.authRequired || json.locked || json.pinNotSet)); }
     // 寫入失敗的提示：通行碼類照實說，不說成「連線不穩」（U-03）；其他錯誤沿用原本的提示
+    function authFailMessage(err) {
+      const d = (err && err.data) || {};
+      if (d.locked || d.pinNotSet) return '⚠️ ' + err.message + '。這次的修改先存在這支手機，等雲端可以用了，按「同步」才會送出。';
+      return PIN_WRONG_WRITE_MSG;
+    }
     function writeFailToast(err, fallbackMsg) {
       if (err && err.code === 'AUTH') {
-        const d = err.data || {};
-        if (d.locked || d.pinNotSet) showToast('⚠️ ' + err.message + '。這次的修改先存在這支手機，等雲端可以用了，按「同步」才會送出。', 'warn', { sticky: true });
-        else showToast(PIN_WRONG_WRITE_MSG, 'warn', { sticky: true });
+        showToast(authFailMessage(err), 'warn', { sticky: true });
         return;
       }
       if (fallbackMsg) showToast(fallbackMsg, 'warn');
@@ -460,9 +463,9 @@
           clearTimeout(unsureTimer);
         }
         if (failErr) break;
-        // 只移除這一批（用 reqId），不是清空、也不是砍前幾筆：送出期間新進佇列的資料不會被誤刪
-        const sentIds = new Set(batch.map(q => q.reqId));
-        offlineQueue = offlineQueue.filter(q => !sentIds.has(q.reqId));
+        // 只移除這一批（比對物件本身），不是清空、也不是砍前幾筆：送出期間新進佇列的資料不會被誤刪；不靠 reqId，沒有編號的也不會連帶被刪（工程顧問）
+        const sent = new Set(batch);
+        offlineQueue = offlineQueue.filter(q => !sent.has(q));
         try { localStorage.setItem(STORAGE_KEYS.QUEUE, JSON.stringify(offlineQueue)); } catch (e) { /* 存檔空間滿：記憶體照樣移除；重開頂多重送一批，後端用 reqId 略過 */ }
         updatePendingBadge();
         sentCount += batch.length;
@@ -483,12 +486,13 @@
 
       if (failErr) {
         // 有一批沒送成：不用雲端回應覆蓋本機（佇列裡還有資料），一輪只出一則總結（災防條件三）
-        if (sentCount === 0 || failErr.code === 'AUTH') {
+        if (sentCount === 0) {
           writeFailToast(failErr, '⚠️ 部分離線資料補傳失敗，稍後再試');
           return;
         }
-        // 部分成功：先講沒存到的（災防順序，使用者顧問用字）
+        // 部分成功：先講沒存到的（災防順序，使用者顧問用字）；送了幾批後才遇到通行碼錯誤，也附上通行碼的說明（工程顧問）
         msgs.unshift(`⚠️ 離線時改的資料，還有 ${offlineQueue.length} 筆還沒存到雲端（已經存好 ${sentCount} 筆）。這些資料還在這支手機上，連上網路後按「同步」，會接著送。`);
+        if (failErr.code === 'AUTH') msgs.splice(1, 0, authFailMessage(failErr));
         showToast(msgs.join('\n'), 'warn', { sticky: true });
         return;
       }

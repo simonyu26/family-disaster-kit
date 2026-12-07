@@ -442,6 +442,11 @@
     .toast.success { background: rgba(61, 90, 82, 0.96); }
     .health-sync-note { font-size: 0.75rem; line-height: 1.55; color: var(--text); margin: 4px 0 0 24px; }
     .health-sync-note p { margin: 0 0 4px; }
+    /* 工項 72：通行碼安全提醒（字級 ≥12px，只用 CSS 變數） */
+    .pin-safety-note { font-size: 0.78rem; line-height: 1.55; color: var(--text); margin: 6px 0 0; }
+    .pin-safety-note .pin-safety-title { margin: 0 0 2px; font-weight: 700; }
+    .pin-safety-note ol { margin: 0; padding-left: 1.4em; }
+    .pin-safety-note li { margin: 0 0 2px; }
     /* #22 資料保存區塊：字色一律 --text，需要注意時用「無法確認」方框的左邊條（美術顧問） */
     .data-keep-box { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; color: var(--text); font-size: 0.8125rem; line-height: 1.6; }
     .data-keep-box.need-action { border-left: 4px solid var(--accent); }

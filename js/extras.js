@@ -72,6 +72,7 @@
               msgEl.innerText = `💡 ${res.error || '請直接點選下方規格與效期'}（可於營地設定 GEMINI_API_KEY 啟用自動辨識）`;
             }
           } catch (err) {
+            if (err && err.data && err.data.noKey) setGeminiKeyFlag(false); // 雲端金鑰被刪了：設定頁恢復可輸入（工項 69 驗收 7）
             msgEl.innerText = '💡 請直接確認下方規格、有效期限與存放位置後儲存。';
           }
         };
@@ -98,16 +99,58 @@
     }
 
 
+    // 工項 69：這個雲端網址已經有拍標籤辨識金鑰。後端（v1.11 起）只准設定一次，開 App 時讀不到有沒有金鑰，
+    // 所以按「儲存金鑰」收到 hasGeminiKey:true 時記在本機。只存布林值；鍵名用網址的雜湊，換網址就不沿用（工程顧問）
+    const GEMINI_KEY_SET_PREFIX = 'camp_gemini_key_set_';
+    function geminiKeyFlagName() {
+      const url = getGasUrl();
+      if (!url) return '';
+      let h = 0x811c9dc5; // FNV-1a 32 位元：只為了不把網址寫進鍵名，不是加密
+      for (let i = 0; i < url.length; i++) { h ^= url.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+      return GEMINI_KEY_SET_PREFIX + h.toString(16);
+    }
+    function isGeminiKeySet() {
+      const k = geminiKeyFlagName();
+      return !!k && localStorage.getItem(k) === '1';
+    }
+    function setGeminiKeyFlag(on) {
+      const k = geminiKeyFlagName();
+      if (!k) return;
+      try { if (on) localStorage.setItem(k, '1'); else localStorage.removeItem(k); } catch (e) { /* 存不了就照舊顯示輸入框 */ }
+      applyGeminiKeyState();
+    }
+    // 設定頁：已設定時藏起輸入框和按鈕，只顯示說明（用 hidden，不寫行內樣式，A-04）
+    function applyGeminiKeyState() {
+      const set = isGeminiKeySet();
+      const note = document.getElementById('gemini-key-set');
+      const entry = document.getElementById('gemini-key-entry');
+      if (note) note.hidden = !set;
+      if (entry) entry.hidden = set;
+    }
+
+    const GEMINI_KEY_SET_MSG = '✅ 拍標籤辨識物資的功能已經設定好了，不用再設定。要更換金鑰，請找管理試算表的家人。';
+    const GEMINI_KEY_OFFLINE_MSG = '⚠️ 現在連不上雲端，這次沒有儲存。請確認網路後，再按一次「儲存金鑰」。';
     async function saveGeminiApiKey() {
-      if (!navigator.onLine || !getGasUrl()) { showToast('🟠 請於連線狀態儲存金鑰', 'warn'); return; }
+      if (!navigator.onLine || !getGasUrl()) { showToast(GEMINI_KEY_OFFLINE_MSG, 'warn'); return; }
       const apiKey = document.getElementById('setting-gemini-key').value.trim();
-      if (!apiKey) { showToast('請輸入 Gemini API Key', 'warn'); return; }
+      if (!apiKey) { showToast('請先貼上金鑰，再按「儲存金鑰」。', 'warn'); return; }
       try {
         await postToGas({ action: 'setGeminiKey', apiKey });
         document.getElementById('setting-gemini-key').value = '';
-        showToast('✅ 已將 Gemini API Key 安全存入 GAS 後端！', 'success');
+        setGeminiKeyFlag(true);
+        showToast('✅ 金鑰已經存到雲端，拍標籤辨識物資的功能可以用了。', 'success');
       } catch (e) {
-        showToast('❌ 儲存失敗：' + e.message, 'error');
+        const d = (e && e.data) || {};
+        if (d.code === 'GEMINI_KEY_EXISTS' || d.hasGeminiKey === true) {
+          // 雲端已經有金鑰：這不是壞了，講清楚、藏起輸入框（不出現「儲存失敗」）
+          document.getElementById('setting-gemini-key').value = '';
+          setGeminiKeyFlag(true);
+          showToast(GEMINI_KEY_SET_MSG, 'success');
+          return;
+        }
+        if (d.code === 'INVALID_KEY' && typeof d.error === 'string' && d.error) { showToast('⚠️ ' + d.error, 'warn'); return; } // 後端的中文說明
+        if (e && e.code === 'AUTH') { writeFailToast(e); return; }
+        showToast(GEMINI_KEY_OFFLINE_MSG, 'warn'); // 其他（斷線、逾時、後端出錯）一律白話，不顯示原文（U-03）
       }
     }
 

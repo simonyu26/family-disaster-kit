@@ -442,6 +442,10 @@
     .toast.success { background: rgba(61, 90, 82, 0.96); }
     .health-sync-note { font-size: 0.75rem; line-height: 1.55; color: var(--text); margin: 4px 0 0 24px; }
     .health-sync-note p { margin: 0 0 4px; }
+    /* 工項 69：拍標籤辨識金鑰已設定（淺綠底配深綠字，ART_DESIGN_SPEC「完成／安全」） */
+    .gemini-key-set { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--primary-light); color: var(--primary); font-size: 0.8rem; line-height: 1.55; }
+    .gemini-key-set .gemini-key-pill { margin-left: 0; background: var(--primary); color: var(--card-bg); }
+    .gemini-key-set[hidden], #gemini-key-entry[hidden] { display: none !important; }
     /* #22 資料保存區塊：字色一律 --text，需要注意時用「無法確認」方框的左邊條（美術顧問） */
     .data-keep-box { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; color: var(--text); font-size: 0.8125rem; line-height: 1.6; }
     .data-keep-box.need-action { border-left: 4px solid var(--accent); }

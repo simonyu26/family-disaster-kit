@@ -7,7 +7,8 @@ const path = require('path');
 const { startServer } = require('./server');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const APP_VERSION = (fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').match(/const APP_VERSION = '([^']+)'/) || [])[1];
+// v3.0 拆檔後 APP_VERSION 在 js/core.js；拆檔前在 index.html
+const APP_VERSION = (['js/core.js', 'index.html'].filter(f => fs.existsSync(path.join(ROOT, f))).map(f => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n').match(/const APP_VERSION = '([^']+)'/) || [])[1];
 
 let site;
 test.beforeAll(async () => { site = await startServer(ROOT); });

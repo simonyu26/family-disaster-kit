@@ -4,9 +4,11 @@
   "description": "開發用：冒煙測試（不影響網站本身，GitHub Pages 不需要 npm）",
   "scripts": {
     "check:assets": "node tests/smoke/check-assets.js",
-    "smoke": "node tests/smoke/check-assets.js && playwright test --config tests/smoke/playwright.config.js"
+    "check:load-order": "node tests/smoke/check-load-order.js",
+    "smoke": "node tests/smoke/check-assets.js && node tests/smoke/check-load-order.js && playwright test --config tests/smoke/playwright.config.js"
   },
   "devDependencies": {
-    "@playwright/test": "1.63.0"
+    "@playwright/test": "1.63.0",
+    "acorn": "8.15.0"
   }
 }

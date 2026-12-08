@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="manifest" href="./manifest.json">
   <link rel="stylesheet" href="./vendor/leaflet-1.9.4/leaflet.css" />
-  <link rel="stylesheet" href="./css/app.css?v=v3.0.0">
+  <link rel="stylesheet" href="./css/app.css?v=v3.0.3">
 
 
 
@@ -889,6 +889,16 @@
                   <input type="password" id="setting-gas-pin" class="form-input" placeholder="輸入或設定家庭通行碼" style="flex:1;">
                   <button class="btn btn-muted" style="white-space:nowrap;" onclick="saveGasServerPin()">🔒 更新通行碼</button>
                 </div>
+                <!-- 工項 72 前端：通行碼安全四點，和 gas/Code.gs 檔頭的安全守則一致（擁有者 2026-12-04 決定以文件結案，不改存雜湊）；S-03 不稱為加密 -->
+                <div class="pin-safety-note">
+                  <p class="pin-safety-title">通行碼安全提醒（給管理試算表的家人）</p>
+                  <ol>
+                    <li>GAS 專案和家庭試算表只分享給管理的人自己，不要加其他人當編輯者；家人只用 App。</li>
+                    <li>能編輯 GAS 專案的人，都看得到通行碼（原文存放，不是加密）。</li>
+                    <li>通行碼不要和銀行、手機或其他帳號的密碼相同。</li>
+                    <li>懷疑通行碼外流：按「更新通行碼」換掉，再請家人在各自手機上改成新碼。</li>
+                  </ol>
+                </div>
               </div>
               <div class="form-group" style="background:#fffdf8; padding:8px 10px; border-radius:8px; border:1px solid #d8d4ce;">
                 <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; font-size:0.82rem; font-weight:bold;">
@@ -1419,14 +1429,14 @@
 
   <script src="./vendor/leaflet-1.9.4/leaflet.js"></script>
   <script src="./vendor/qrcode-generator-1.4.4/qrcode.js"></script>
-  <script src="./js/core.js?v=v3.0.0"></script>
-  <script src="./js/emergency.js?v=v3.0.0"></script>
-  <script src="./js/app.js?v=v3.0.0"></script>
-  <script src="./js/snapshots.js?v=v3.0.0"></script>
-  <script src="./js/map.js?v=v3.0.0"></script>
-  <script src="./js/alerts.js?v=v3.0.0"></script>
-  <script src="./js/plan.js?v=v3.0.0"></script>
-  <script src="./js/extras.js?v=v3.0.0"></script>
-  <script src="./js/ui.js?v=v3.0.0"></script>
+  <script src="./js/core.js?v=v3.0.3"></script>
+  <script src="./js/emergency.js?v=v3.0.3"></script>
+  <script src="./js/app.js?v=v3.0.3"></script>
+  <script src="./js/snapshots.js?v=v3.0.3"></script>
+  <script src="./js/map.js?v=v3.0.3"></script>
+  <script src="./js/alerts.js?v=v3.0.3"></script>
+  <script src="./js/plan.js?v=v3.0.3"></script>
+  <script src="./js/extras.js?v=v3.0.3"></script>
+  <script src="./js/ui.js?v=v3.0.3"></script>
 </body>
 </html>

@@ -19,7 +19,8 @@
         mapInitialized = true;
         const defaultCenter = locationsData.length > 0 ? [locationsData[0].lat, locationsData[0].lng] : [25.0330, 121.5430];
         mapInstance = L.map('map').setView(defaultCenter, 15);
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(mapInstance);
+        // 圖磚網址要和「地圖整備」預存的網址一模一樣（不用 a/b/c 子網域），離線時才找得到；crossOrigin 讓 Service Worker 拿到可存的回應，瀏覽過的圖磚也會存進手機
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, crossOrigin: true, attribution: '© OpenStreetMap' }).addTo(mapInstance);
         markersLayer = L.layerGroup().addTo(mapInstance);
         aedLayer = L.layerGroup().addTo(mapInstance);
         routeLayer = L.layerGroup().addTo(mapInstance);

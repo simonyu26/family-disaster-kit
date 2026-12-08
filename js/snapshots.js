@@ -158,7 +158,8 @@
 
 
     // 家庭通行碼只能換成新的，不能清空（② #14）：雲端本來就不接受空值，畫面也不再提供清空的選項
-    const GAS_PIN_MIN_LENGTH = 6; // 和後端 PIN_MIN_LENGTH 相同
+    const GAS_PIN_MIN_LENGTH = 6;
+ // 和後端 PIN_MIN_LENGTH 相同
     async function saveGasServerPin() {
       const newPin = document.getElementById('setting-gas-pin').value.trim();
       const oldPin = getGasPin();
@@ -379,6 +380,3 @@
       }
     }
     function closePrintModal() { document.getElementById('print-modal').style.display = 'none'; }
-    function closeModal(id) { document.getElementById(id).classList.remove('open'); }
-
-

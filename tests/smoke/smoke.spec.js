@@ -342,3 +342,29 @@ test.describe('離線補傳分批', () => {
     expect(errors, errors.join('\n')).toEqual([]);
   });
 });
+
+// 離線地圖（12/8 Android 補測發現）：瀏覽過的圖磚要存進手機，網址和「地圖整備」預存的一致，斷網重新開還看得到底圖
+test('離線地圖：連網看過的圖磚會存起來，斷網重新開還顯示得出來', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Playwright 的 WebKit 不支援 Service Worker 離線測試');
+  // 假的圖磚伺服器：1×1 PNG，帶 CORS 標頭（OSM 圖磚伺服器也有）；context.route 也攔得到 Service Worker 發出的請求
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const tileHosts = new Set();
+  await page.context().route(u => /tile\.openstreetmap\.org$/.test(new URL(u).hostname), r => {
+    tileHosts.add(new URL(r.request().url()).hostname);
+    return r.fulfill({ status: 200, contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' }, body: PNG });
+  });
+  const errors = await open(page, site.url + '/index.html');
+  await page.waitForFunction(() => navigator.serviceWorker && navigator.serviceWorker.controller, null, { timeout: 15_000 }).catch(async () => { await page.reload(); });
+  await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 15_000 });
+  await page.evaluate(() => switchTab('map'));
+  await page.waitForSelector('#map img.leaflet-tile-loaded');
+  expect([...tileHosts]).toEqual(['tile.openstreetmap.org']); // 不用 a/b/c 子網域，才對得上預存的網址
+  await expect.poll(() => page.evaluate(async () => (await (await caches.open('disaster-map-tiles-v1')).keys()).length)).toBeGreaterThan(0);
+  await page.context().setOffline(true);
+  await page.reload();
+  await page.waitForFunction(() => typeof switchTab === 'function');
+  await page.evaluate(() => switchTab('map'));
+  await page.waitForSelector('#map img.leaflet-tile-loaded', { timeout: 10_000 });
+  await page.context().setOffline(false);
+  expect(errors, errors.join('\n')).toEqual([]);
+});

@@ -140,7 +140,7 @@
 
 
     // 版本號（② #29）：升版改 APP_VERSION，畫面標籤、網頁標題與 Service Worker 快取名稱都從這裡來；index.html 裡 css、js 網址的 ?v= 也要改成同一個版號（v3.0 拆檔，CI 會檢查兩邊一致）
-    const APP_VERSION = 'v3.0.4';
+    const APP_VERSION = 'v3.0.5';
 
 
     function renderAvatarHTML(val, isBuddy = false) {

@@ -242,6 +242,107 @@ for (const broken of LOCAL_JS.filter(f => !EMERGENCY_FILES.includes(f))) {
 }
 });
 
+// 離線補傳分批送（工項 70 前端）：假後端，250 筆分 5 批（每批 50 筆）。GAS 網址、通行碼都是虛構的（S-08）
+test.describe('離線補傳分批', () => {
+  const FAKE_GAS = 'https://script.google.com/macros/s/TEST-FAKE-ID/exec';
+  const makeQueue = n => Array.from({ length: n }, (_, i) => ({ action: 'addContact', contact: { id: 'c' + (i + 1), name: '虛構聯絡人' + (i + 1) }, reqId: 'r-' + (i + 1) }));
+  // 開好 App 後才放佇列與網址，再接上假後端（open() 會擋掉所有外部網址，後註冊的 route 優先）
+  async function setup(page, n, onBatch) {
+    const posts = [];
+    const errors = await open(page, site.url + '/index.html');
+    await page.evaluate(({ q, gas }) => {
+      localStorage.setItem('camp_gas_url', gas);
+      localStorage.setItem('camp_gas_pin', 'TESTPIN99');
+      localStorage.setItem('camp_offline_queue_v19', JSON.stringify(q));
+      offlineQueue = q;
+    }, { q: makeQueue(n), gas: FAKE_GAS });
+    await page.route(u => u.toString().startsWith(FAKE_GAS), async r => {
+      const body = JSON.parse(r.request().postData() || '{}');
+      if (body.action !== 'batchSync') return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+      posts.push(body.actions.map(a => a.reqId));
+      const res = await onBatch(posts.length, body);
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(res) });
+    });
+    return { posts, errors };
+  }
+  const queueIds = page => page.evaluate(() => JSON.parse(localStorage.getItem('camp_offline_queue_v19') || '[]').map(q => q.reqId));
+  const toastText = page => page.evaluate(() => [...document.querySelectorAll('#toast-container .toast')].map(t => t.innerText).join('|'));
+  const ids = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => 'r-' + (from + i));
+
+  test('250 筆分 5 批全部送達，依原順序，佇列清空', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', '只在 Chromium 跑以節省 CI 時間');
+    const { posts, errors } = await setup(page, 250, () => ({ ok: true, skipped: [] }));
+    await page.evaluate(() => flushOfflineQueue(true));
+    expect(posts.map(p => p.length)).toEqual([50, 50, 50, 50, 50]);
+    expect(posts.flat()).toEqual(ids(1, 250));
+    expect(await queueIds(page)).toEqual([]);
+    expect(await toastText(page)).toContain('250 筆都已經存到雲端');
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+
+  test('第 2 批失敗：第 1 批已移除、其餘留著；再同步只送剩下的', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', '只在 Chromium 跑以節省 CI 時間');
+    let failSecond = true;
+    const { posts, errors } = await setup(page, 250, n => (n === 2 && failSecond ? { ok: false, error: 'Service Spreadsheets timed out' } : { ok: true, skipped: [] }));
+    await page.evaluate(() => flushOfflineQueue(true));
+    expect(posts.map(p => p.length)).toEqual([50, 50]);
+    expect(await queueIds(page)).toEqual(ids(51, 250));
+    await expect(page.locator('#pending-badge')).toHaveText('待同步 200 筆');
+    const t = await toastText(page);
+    expect(t).toContain('還有 200 筆還沒存到雲端（已經存好 50 筆）');
+    expect(t).not.toMatch(/Service|timed out/);
+    failSecond = false;
+    posts.length = 0;
+    await page.evaluate(() => flushOfflineQueue(true));
+    expect(posts.flat()).toEqual(ids(51, 250));
+    expect(await queueIds(page)).toEqual([]);
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+
+  test('通行碼錯誤：第 1 批就停，全部留在佇列', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', '只在 Chromium 跑以節省 CI 時間');
+    const { posts, errors } = await setup(page, 250, () => ({ ok: false, authRequired: true, error: '通行碼錯誤' }));
+    await page.evaluate(() => flushOfflineQueue(true));
+    expect(posts.length).toBe(1);
+    expect(await queueIds(page)).toEqual(ids(1, 250));
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+
+  test('送了幾批後才遇到通行碼錯誤：總結寫出已存和沒存的筆數，也說明通行碼', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', '只在 Chromium 跑以節省 CI 時間');
+    const { posts, errors } = await setup(page, 250, n => (n === 3 ? { ok: false, authRequired: true, error: '通行碼錯誤' } : { ok: true, skipped: [] }));
+    await page.evaluate(() => flushOfflineQueue(true));
+    expect(posts.length).toBe(3);
+    expect(await queueIds(page)).toEqual(ids(101, 250));
+    const t = await toastText(page);
+    expect(t).toContain('還有 150 筆還沒存到雲端（已經存好 100 筆）');
+    expect(t).toContain(await page.evaluate(() => PIN_WRONG_WRITE_MSG));
+    expect(await page.locator('#toast-container .toast-sticky').count()).toBe(1);
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+
+  test('送出期間新改的資料不會被清掉；重複觸發只跑一輪', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', '只在 Chromium 跑以節省 CI 時間');
+    let release;
+    const gate = new Promise(r => { release = r; });
+    const { posts, errors } = await setup(page, 120, async n => { if (n === 1) await gate; return { ok: true, skipped: [] }; });
+    await page.evaluate(() => { window.__flush = flushOfflineQueue(true); });
+    await expect.poll(() => posts.length).toBe(1);
+    // 第 1 批還在送：又改了一筆、又觸發一次補傳
+    const same = await page.evaluate(() => {
+      enqueueAction({ action: 'addContact', contact: { id: 'c-new', name: '虛構新聯絡人' }, reqId: 'r-new' });
+      return flushOfflineQueue(true) === window.__flush;
+    });
+    expect(same).toBe(true);
+    release();
+    await page.evaluate(() => window.__flush);
+    expect(posts.map(p => p.length)).toEqual([50, 50, 21]);
+    expect(posts.flat()).toEqual([...ids(1, 120), 'r-new']);
+    expect(await queueIds(page)).toEqual([]);
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+});
+
 // 離線地圖（12/8 Android 補測發現）：瀏覽過的圖磚要存進手機，網址和「地圖整備」預存的一致，斷網重新開還看得到底圖
 test('離線地圖：連網看過的圖磚會存起來，斷網重新開還顯示得出來', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Playwright 的 WebKit 不支援 Service Worker 離線測試');

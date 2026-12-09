@@ -242,6 +242,96 @@ for (const broken of LOCAL_JS.filter(f => !EMERGENCY_FILES.includes(f))) {
 }
 });
 
+// 拍標籤辨識金鑰已設定時的說明（工項 69 前端）：假後端；GAS 網址、通行碼、金鑰都是虛構的（S-08）
+test.describe('拍標籤辨識金鑰', () => {
+  const FAKE_GAS = 'https://script.google.com/macros/s/TEST-FAKE-ID/exec';
+  const FAKE_GAS_2 = 'https://script.google.com/macros/s/TEST-FAKE-ID-2/exec';
+  async function setup(page, reply) {
+    const errors = await open(page, site.url + '/index.html');
+    await page.evaluate(gas => { localStorage.setItem('camp_gas_url', gas); localStorage.setItem('camp_gas_pin', 'TESTPIN99'); }, FAKE_GAS);
+    await page.route(u => u.toString().startsWith('https://script.google.com/'), async r => {
+      const body = JSON.parse(r.request().postData() || '{}');
+      const res = reply(body);
+      if (res === 'ABORT') return r.abort();
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(res) });
+    });
+    await page.evaluate(() => { switchTab('camp'); document.getElementById('camp-cloud-adv-box').style.display = 'block'; renderCampTab(); });
+    return errors;
+  }
+  const state = page => page.evaluate(() => ({ note: !document.getElementById('gemini-key-set').hidden, entry: !document.getElementById('gemini-key-entry').hidden }));
+  const toastText = page => page.evaluate(() => [...document.querySelectorAll('#toast-container .toast')].map(t => t.innerText).join('|'));
+  async function save(page) {
+    // 設定區在折疊的進階區塊裡，不靠點開版面，直接填值
+    await page.evaluate(() => { document.getElementById('setting-gemini-key').value = 'AIzaSy-FAKE-KEY-FOR-TEST-ONLY'; });
+    await page.evaluate(() => saveGeminiApiKey());
+  }
+
+  test('存成功：之後只顯示「已設定」說明，輸入框藏起來；換網址就恢復', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', '只在 Chromium 跑以節省 CI 時間');
+    const errors = await setup(page, b => (b.action === 'setGeminiKey' ? { ok: true, hasGeminiKey: true } : { ok: true }));
+    expect(await state(page)).toEqual({ note: false, entry: true });
+    await save(page);
+    expect(await state(page)).toEqual({ note: true, entry: false });
+    await expect(page.locator('#gemini-key-set')).toContainText('拍標籤辨識物資的功能已經設定好了');
+    const fs = await page.locator('#gemini-key-set').evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+    expect(fs).toBeGreaterThanOrEqual(12);
+    await noHScroll(page);
+    // 換一個雲端網址：紀錄不沿用
+    await page.evaluate(gas => { localStorage.setItem('camp_gas_url', gas); applyGeminiKeyState(); }, FAKE_GAS_2);
+    expect(await state(page)).toEqual({ note: false, entry: true });
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+
+  test('雲端已經有金鑰：說「已設定好了」，不出現「儲存失敗」', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', '只在 Chromium 跑以節省 CI 時間');
+    const errors = await setup(page, b => (b.action === 'setGeminiKey' ? { ok: false, code: 'GEMINI_KEY_EXISTS', hasGeminiKey: true, error: '已經設定過金鑰' } : { ok: true }));
+    await save(page);
+    const t = await toastText(page);
+    expect(t).toContain('拍標籤辨識物資的功能已經設定好了');
+    expect(t).not.toMatch(/儲存失敗|❌/);
+    expect(await state(page)).toEqual({ note: true, entry: false });
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+
+  test('金鑰格式錯：顯示後端中文說明，輸入框不藏', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', '只在 Chromium 跑以節省 CI 時間');
+    const errors = await setup(page, b => (b.action === 'setGeminiKey' ? { ok: false, code: 'INVALID_KEY', hasGeminiKey: false, error: '金鑰格式不正確，請確認是否完整複製' } : { ok: true }));
+    await save(page);
+    expect(await toastText(page)).toContain('金鑰格式不正確');
+    expect(await state(page)).toEqual({ note: false, entry: true });
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+
+  test('連不上雲端：白話提示，沒有英文原文', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', '只在 Chromium 跑以節省 CI 時間');
+    const errors = await setup(page, b => (b.action === 'setGeminiKey' ? 'ABORT' : { ok: true }));
+    await save(page);
+    const t = await toastText(page);
+    expect(t).toContain('現在連不上雲端，這次沒有儲存');
+    expect(t).not.toMatch(/[A-Za-z]{4,}/);
+    expect(await state(page)).toEqual({ note: false, entry: true });
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+
+  test('拍標籤時雲端說沒有金鑰：設定頁恢復可輸入', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', '只在 Chromium 跑以節省 CI 時間');
+    const errors = await setup(page, b => {
+      if (b.action === 'setGeminiKey') return { ok: true, hasGeminiKey: true };
+      if (b.action === 'recognizeLabel') return { ok: false, noKey: true, error: '尚未設定金鑰' };
+      return { ok: true };
+    });
+    await save(page);
+    expect(await state(page)).toEqual({ note: true, entry: false });
+    await page.evaluate(async () => {
+      const c = document.createElement('canvas'); c.width = 20; c.height = 20;
+      const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+      handleLabelPhotoOcr({ target: { files: [new File([blob], 'label.png', { type: 'image/png' })], value: '' } });
+    });
+    await expect.poll(() => state(page)).toEqual({ note: false, entry: true });
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+});
+
 // 離線補傳分批送（工項 70 前端）：假後端，250 筆分 5 批（每批 50 筆）。GAS 網址、通行碼都是虛構的（S-08）
 test.describe('離線補傳分批', () => {
   const FAKE_GAS = 'https://script.google.com/macros/s/TEST-FAKE-ID/exec';

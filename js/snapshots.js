@@ -114,6 +114,7 @@
       document.getElementById('setting-gas-pin').value = getGasPin();
       document.getElementById('setting-ui-pin').value = getUiPin();
       document.getElementById('setting-sync-health').checked = isHealthSyncEnabled();
+      callOptional('applyGeminiKeyState'); // 工項 69：拍標籤辨識金鑰已設定時的說明（extras.js 沒載入也不影響營地頁）
       renderCalmCard();
 
 
@@ -318,6 +319,7 @@
       myChar = selectedChar;
       localStorage.setItem(STORAGE_KEYS.MY_CHAR, myChar);
       if (myChar) currentChar = myChar;
+      callOptional('applyGeminiKeyState'); // 換了雲端網址，「已設定」紀錄跟著網址走
       updateOtherCharBanner(); renderParty(); renderInventory(); renderPlanTab(); syncWithServer(true);
     }
 

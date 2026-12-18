@@ -28,7 +28,7 @@ function openFamilySpreadsheet() {
 }
 
 // 後端版本號（WP-06）：每次請擁有者重貼 Code.gs 都要加一，並寫進 CHANGELOG 的 [gas] 標題
-const BACKEND_VERSION = 'v1.12';
+const BACKEND_VERSION = 'v1.13';
 
 const PIN_MIN_LENGTH = 6;
 const PIN_MAX_FAILURES = 10;           // 10 分鐘內猜錯 10 次就鎖定（#14：全域計數可被外人故意鎖住，放寬門檻）
@@ -759,25 +759,61 @@ function addNewItem(category, itemName, requiredChars) {
     }
   }
 
+  // 整列一次寫入（工項 71）：只寫 B 欄到最後一個成員欄，成員欄右邊家人自己加的欄位不動
+  const maxCharCol = allChars.reduce((m, c) => Math.max(m, c.col), 2);
+  const width = maxCharCol - 1;
+  const itemRow = new Array(width).fill('');
+  itemRow[0] = sanitizeCell(cleanName);
+  allChars.forEach(c => {
+    itemRow[c.col - 2] = requiredChars.includes(c.name) ? 'x' : '-';
+  });
+
   let newItemRow;
   if (inTargetCat && insertAfterRow > 0) {
+    const maxRowsBefore = targetSheet.getMaxRows();
     targetSheet.insertRowAfter(insertAfterRow);
     newItemRow = insertAfterRow + 1;
+    try {
+      targetSheet.getRange(newItemRow, 2, 1, width).setValues([itemRow]);
+    } catch (err) {
+      removeOwnBlankRow(targetSheet, newItemRow, width, maxRowsBefore);
+      throw err;  // 丟出原本的錯誤，batchSync 照 v1.10 規則整批失敗、前端保留佇列重送
+    }
   } else {
+    // 沒有這個分類：分類列與物資列一次寫兩列；這條路沒有插列，失敗時不刪任何列
+    const catRow = new Array(width).fill('');
+    catRow[0] = sanitizeCell(cleanCat);
     const lastRow = targetSheet.getLastRow();
-    targetSheet.getRange(lastRow + 1, 2).setValue(sanitizeCell(cleanCat));
+    targetSheet.getRange(lastRow + 1, 2, 2, width).setValues([catRow, itemRow]);
     newItemRow = lastRow + 2;
   }
 
-  const nameCell = targetSheet.getRange(newItemRow, 2);
-  nameCell.setValue(sanitizeCell(cleanName));
+  // ID 備註最後寫。萬一失敗：名稱與狀態已完整，這一列保留、照樣回成功，
+  // 下一次物資寫入前 doPost 的 ensureItemIdsSafe 會補 ID；在那之前前端用名稱定位（itemRefFrom）。
+  // 不丟錯，是因為丟錯會讓前端重送，又插一列，物資變兩筆。id 回空字串，不回沒寫進去的 ID。
   const newId = newItemId();
-  nameCell.setNote(setItemIdInNote('', newId));  // 新插入的列沒有舊備註
-  allChars.forEach(c => {
-    const stateVal = requiredChars.includes(c.name) ? 'x' : '-';
-    targetSheet.getRange(newItemRow, c.col).setValue(stateVal);
-  });
+  try {
+    targetSheet.getRange(newItemRow, 2).setNote(setItemIdInNote('', newId));  // 新列沒有舊備註
+  } catch (noteErr) {
+    console.error('新增物資的 ID 備註寫入失敗，稍後補發：' + noteErr.message);
+    return { ok: true, id: '' };
+  }
   return { ok: true, id: newId };
+}
+
+// addNewItem 寫入失敗時，刪掉自己剛插的那一列（工項 71）。
+// 在 ScriptLock 裡，列號穩定；只有 B 欄到最後一個成員欄全空、B 欄沒有備註、
+// 而且總列數剛好比插列前多 1 時才刪。刪除本身失敗就吞掉，讓呼叫端丟出原本的錯誤。
+function removeOwnBlankRow(sheet, row, width, maxRowsBefore) {
+  try {
+    if (sheet.getMaxRows() !== maxRowsBefore + 1) return;
+    const range = sheet.getRange(row, 2, 1, width);
+    const blank = range.getValues()[0].every(v => v === '' || v === null || v === undefined);
+    if (!blank || sheet.getRange(row, 2).getNote()) return;
+    sheet.deleteRow(row);
+  } catch (cleanupErr) {
+    console.error('清除空列失敗：' + cleanupErr.message);
+  }
 }
 
 function editExistingItem(ref, newName, newCategory) {

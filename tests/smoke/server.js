@@ -26,7 +26,9 @@ function startServer(root) {
     });
   });
   return new Promise(resolve => server.listen(0, '127.0.0.1', () => {
-    resolve({ url: `http://localhost:${server.address().port}`, close: () => new Promise(r => server.close(r)) });
+    // 關伺服器前先切斷瀏覽器還開著的連線：server.close() 會等所有連線自己結束，
+    // 「改版後離線」切換離線／連網後，Chromium 偶爾留著一條連線，close() 卡到測試 60 秒逾時（12/6 main 上 chromium-390 失敗，本機重現 53 秒）
+    resolve({ url: `http://localhost:${server.address().port}`, close: () => new Promise(r => { server.close(r); server.closeAllConnections(); }) });
   }));
 }
 

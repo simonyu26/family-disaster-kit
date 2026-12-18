@@ -242,6 +242,20 @@ for (const broken of LOCAL_JS.filter(f => !EMERGENCY_FILES.includes(f))) {
 }
 });
 
+// 通行碼安全提醒四點（工項 72 前端）：在設定頁看得到、字級至少 12px、不出現「加密」以外的誤導（S-03）
+test('設定頁有通行碼安全提醒四點', async ({ page }) => {
+  const errors = await open(page, site.url + '/index.html');
+  await page.evaluate(() => { switchTab('camp'); setCampSubMode('sys'); toggleInfoSection('camp-sys-sec'); document.getElementById('camp-cloud-adv-box').style.display = 'block'; });
+  const note = page.locator('.pin-safety-note');
+  await expect(note).toBeVisible();
+  await expect(note.locator('li')).toHaveCount(4);
+  await expect(note).toContainText('不是加密');
+  const fs = await note.locator('li').first().evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+  expect(fs).toBeGreaterThanOrEqual(12);
+  await noHScroll(page);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
 // 拍標籤辨識金鑰已設定時的說明（工項 69 前端）：假後端；GAS 網址、通行碼、金鑰都是虛構的（S-08）
 test.describe('拍標籤辨識金鑰', () => {
   const FAKE_GAS = 'https://script.google.com/macros/s/TEST-FAKE-ID/exec';

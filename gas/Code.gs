@@ -900,12 +900,14 @@ function editExistingItem(ref, newName, newCategory) {
   let targetRow;
   let oldRowNow;
   let undoNewRow;  // 放棄搬移時清掉新寫的列（盡力而為，失敗不丟錯）
+  let canUndoAfterDelete;  // 刪舊列丟錯後還能不能收回新列（見下方）
   if (inTargetCat && insertAfterRow > 0) {
     const maxRowsBefore = targetSheet.getMaxRows();
     targetSheet.insertRowAfter(insertAfterRow);
     targetRow = insertAfterRow + 1;
     oldRowNow = row > insertAfterRow ? row + 1 : row;  // 往上搬時舊列被推下一格
     undoNewRow = () => removeOwnMovedRow(targetSheet, targetRow, ownNames, oldNoteB, maxRowsBefore + 1);
+    canUndoAfterDelete = true;  // removeOwnMovedRow 會核對總列數：舊列其實已刪時列數不對，會跳過
   } else {
     // 沒有目標分類：在最後面寫分類列（只寫 B 欄）與物資列；沒有插列
     const lastRow = targetSheet.getLastRow();
@@ -913,6 +915,9 @@ function editExistingItem(ref, newName, newCategory) {
     targetRow = lastRow + 2;
     oldRowNow = row;
     undoNewRow = () => clearOwnAppendedRows(targetSheet, lastRow + 1, maxCol);
+    // 刪舊列丟錯但其實已刪掉時（GAS 逾時常見），下面整片上移一格，lastRow+1 起變成剛搬好的物資列，
+    // 這時清除會清掉唯一的一份。所以刪舊列失敗後不清，最壞是兩筆（工程顧問 12/22）
+    canUndoAfterDelete = false;
   }
 
   try {
@@ -932,9 +937,9 @@ function editExistingItem(ref, newName, newCategory) {
   try {
     targetSheet.deleteRow(oldRowNow);
   } catch (err) {
-    // 盡量回到搬移前。這一步也失敗時兩列都在、ID 相同，下次寫入前 ensureItemIds 會換新，
+    // 盡量回到搬移前。收不回時兩列都在、ID 相同，下次寫入前 ensureItemIds 會換新，
     // 變成兩筆同名物資（資料不會少，請家人手動刪一筆）
-    undoNewRow();
+    if (canUndoAfterDelete) undoNewRow();
     throw err;
   }
   return { ok: true, id: loc.id };

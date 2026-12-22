@@ -31,7 +31,9 @@ function makeSheet(opts){
     getMaxRows(){return this.rows.length+this.extra;},
     getDataRange(){const self=this;const n=self.getLastRow();return {getValues(){return self.rows.slice(0,n).map(r=>r.slice());}};},
     insertRowAfter(r){this.hit('insertRowAfter');this.rows.splice(r,0,blank());this.notes.splice(r,0,blank());},
-    deleteRow(r){this.hit('deleteRow');this.rows.splice(r-1,1);this.notes.splice(r-1,1);},
+    deleteRow(r){const ghost=(opts.deleteThenThrow||[]).includes((this.count.deleteRow||0)+1);
+      if(ghost){this.count.deleteRow=(this.count.deleteRow||0)+1;this.rows.splice(r-1,1);this.notes.splice(r-1,1);throw new Error('Service Spreadsheets timed out（模擬 deleteRow，其實已刪）');}
+      this.hit('deleteRow');this.rows.splice(r-1,1);this.notes.splice(r-1,1);},
     getRange(r,c,nr,nc){const self=this;nr=nr||1;nc=nc||1;
       const ensure=()=>{while(self.rows.length<r+nr-1){self.rows.push(blank());self.notes.push(blank());}};
       const cells=f=>{for(let i=0;i<nr;i++)for(let j=0;j<nc;j++)f(r-1+i,c-1+j,i,j);};
@@ -128,6 +130,14 @@ const idCount=(sh,id)=>sh.notes.filter(n=>n[1]==='ID:'+id).length;
 // 10. 新分類路徑複製失敗：清掉最後面寫的分類列，原本的內容不變
 {const sh=makeSheet({failOn:{copyTo:1}});const before=content(sh);const ctx=makeCtx(sh);const {err}=run(ctx,{itemId:'aaaa00000002'},'虛構濾水器','虛構新分類');
  ok(err&&/copyTo/.test(err.message)&&content(sh)===before,'10 新分類複製失敗：丟出原錯誤，有內容的列和搬之前一樣');}
+
+// 10b. 刪舊列回報失敗、其實已刪（GAS 逾時常見）：新列不能被清掉，物資還在
+{const sh=makeSheet({deleteThenThrow:[1]});const ctx=makeCtx(sh);const {err}=run(ctx,{itemId:'aaaa00000002'},'虛構濾水器','虛構新分類');
+ const r=rowOf(sh,'aaaa00000002');
+ ok(err&&/其實已刪/.test(err.message),'10b 新分類：刪舊列回報失敗，丟出原本的錯誤');
+ ok(r>0&&idCount(sh,'aaaa00000002')===1&&sh.rows[r-1][1]==='虛構濾水器'&&sh.rows[r-2][1]==='虛構新分類'&&!sh.count.clearContent,'10b 新分類：沒有清除，搬好的物資列還在、只有一份 '+JSON.stringify(sh.rows.map(x=>x[1])));}
+{const sh=makeSheet({deleteThenThrow:[1]});const ctx=makeCtx(sh);const {err}=run(ctx,{itemId:'aaaa00000004'},'虛構鯖魚罐頭','飲水');
+ ok(err&&idCount(sh,'aaaa00000004')===1&&sh.rows[rowOf(sh,'aaaa00000004')-1][1]==='虛構鯖魚罐頭','10b 插列路徑：刪舊列回報失敗但已刪，總列數不對所以不收回，新列保住');}
 
 // 11. 刪舊列前的核對（isOldRowStill）
 {const sh=makeSheet();const ctx=makeCtx(sh);const still=vm.runInContext('isOldRowStill',ctx);

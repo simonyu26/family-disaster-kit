@@ -170,6 +170,24 @@ test('本機模式有網路時能新增物資，不顯示失敗，重新載入�
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
+// 工項 62：「待同步 N 筆」膠囊的點擊範圍至少 48px 高（A-09），外觀不變；熱區不蓋到旁邊的按鈕
+test('「待同步」膠囊點擊範圍至少 48px 高', async ({ page }) => {
+  const errors = await open(page, site.url + '/index.html');
+  const r = await page.evaluate(() => {
+    offlineQueue = [{ action: 'x', reqId: 'r-1' }]; updatePendingBadge();
+    const el = document.getElementById('pending-badge');
+    const b = el.getBoundingClientRect();
+    const cx = b.left + b.width / 2, cy = b.top + b.height / 2;
+    const hit = (x, y) => { const t = document.elementFromPoint(x, y); return t === el || el.contains(t); };
+    const btn = document.getElementById('btn-emergency-mode').getBoundingClientRect();
+    return { top: hit(cx, cy - 23.5), bottom: hit(cx, cy + 23.5), overlapBtn: b.right + 4 > btn.left && b.top < btn.bottom && b.bottom > btn.top };
+  });
+  expect(r.top && r.bottom, '上下各 24px 內點得到').toBe(true);
+  expect(r.overlapBtn, '熱區不可蓋到緊急應變按鈕').toBe(false);
+  await page.evaluate(() => { offlineQueue = []; updatePendingBadge(); });
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
 test('緊急模式：四大卡、報案、求救簡訊、止血帶、閃光、醫療卡、平安 QR、長按結束都能用', async ({ page }) => {
   const errors = await open(page, site.url + '/index.html');
   await checkEmergencyUsable(page);

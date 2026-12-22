@@ -137,11 +137,32 @@ test('沒網路時能新增物資，重新載入後還在（本機保存）', as
   await page.evaluate(() => { document.querySelectorAll('.toast').forEach(e => e.remove()); switchTab('inventory'); openAddItemModal(); });
   await page.fill('#modal-item-name', name);
   await page.locator('#modal-chars-list input[type=checkbox]').first().check();
-  // 沒網路時走本機保存（離線佇列）；有網路但沒設雲端時目前會顯示「新增失敗」，那是另一件事，不在冒煙測試範圍
+  // 沒網路時走本機保存（離線佇列）；有網路但沒設雲端的情形見下一項（工項 66）
   await page.context().setOffline(true);
   await page.locator('#item-modal button', { hasText: '儲存' }).click();
   await page.waitForTimeout(500);
   await page.context().setOffline(false);
+  await page.reload();
+  await page.waitForFunction(() => typeof switchTab === 'function');
+  await page.evaluate(() => switchTab('inventory'));
+  await expect(page.locator('body')).toContainText(name);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+// 工項 66：本機模式（沒設雲端）有網路時新增物資，原本會顯示「新增失敗：尚未設定 GAS API 網址」
+test('本機模式有網路時能新增物資，不顯示失敗，重新載入後還在', async ({ page }) => {
+  const errors = await open(page, site.url + '/index.html');
+  const name = '本機模式口糧' + Date.now() % 100000;
+  await page.evaluate(() => initLocalFamilyTemplate('core3'));
+  await page.waitForTimeout(300);
+  await page.evaluate(() => { document.querySelectorAll('.toast').forEach(e => e.remove()); switchTab('inventory'); openAddItemModal(); });
+  await page.fill('#modal-item-name', name);
+  await page.locator('#modal-chars-list input[type=checkbox]').first().check();
+  await page.locator('#item-modal button', { hasText: '儲存' }).click();
+  await page.waitForTimeout(300);
+  const toasts = await page.evaluate(() => [...document.querySelectorAll('#toast-container .toast')].map(t => t.innerText).join('|'));
+  expect(toasts).not.toContain('失敗');
+  expect(toasts).toContain('已新增物資');
   await page.reload();
   await page.waitForFunction(() => typeof switchTab === 'function');
   await page.evaluate(() => switchTab('inventory'));

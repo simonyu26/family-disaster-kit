@@ -28,7 +28,7 @@ function openFamilySpreadsheet() {
 }
 
 // 後端版本號（WP-06）：每次請擁有者重貼 Code.gs 都要加一，並寫進 CHANGELOG 的 [gas] 標題
-const BACKEND_VERSION = 'v1.14';
+const BACKEND_VERSION = 'v1.15';
 
 const PIN_MIN_LENGTH = 6;
 const PIN_MAX_FAILURES = 10;           // 10 分鐘內猜錯 10 次就鎖定（#14：全域計數可被外人故意鎖住，放寬門檻）
@@ -154,6 +154,7 @@ function doGet(e) {
       return createJsonOutput(getDisasterAlerts());
     }
     if (action === 'getAeds') {
+      // 舊前端用（行為不變）；新前端改用 POST，座標不放網址（S-04）。等家人手機都換成新前端再關掉。
       const lat = parseFloat(params.lat || '25.0330');
       const lng = parseFloat(params.lng || '121.5430');
       return createJsonOutput(getNearbyAeds(lat, lng));
@@ -163,7 +164,7 @@ function doGet(e) {
     // 其他 GET 一律拒絕，包括沒帶 action 的請求。不讀網址上的 pin、不驗證，也不計入猜錯次數。
     return createJsonOutput({ ok: false, code: 'GET_READ_DISABLED', error: GET_READ_DISABLED_MSG });
   } catch (err) {
-    return createJsonOutput({ ok: false, error: err.message });
+    return createJsonOutput(serverErrorResponse(err));
   }
 }
 
@@ -174,6 +175,11 @@ function doPost(e) {
   let payload;
   try {
     payload = JSON.parse(e.postData.contents);
+
+    // 查附近 AED（公開資料）：不驗通行碼、不進鎖、不計猜錯次數；座標放在本文，不放網址（S-04）
+    if (payload && payload.action === 'getAeds') {
+      return createJsonOutput(getAedsByPost(payload));
+    }
 
     // 讀取家庭資料：通行碼放在 POST 本文，不放網址（S-04）。
     // 讀取不寫入試算表，不進全域鎖，避免排在寫入後面等最多 15 秒（工程顧問）。
@@ -186,12 +192,17 @@ function doPost(e) {
       return createJsonOutput(readFamilyData(payload.action, readAuth, payload));
     }
   } catch (err) {
-    return createJsonOutput({ ok: false, error: err.message });
+    return createJsonOutput(serverErrorResponse(err));
   }
 
   const lock = LockService.getScriptLock();
   try {
     lock.waitLock(15000);
+  } catch (err) {
+    console.error('等不到全域鎖：' + (err && err.message));
+    return createJsonOutput({ ok: false, code: 'BUSY', error: BUSY_MSG });
+  }
+  try {
     const action = payload.action;
 
     // 更新家庭通行碼：只接受「已知舊碼換新碼」；首次設定須由管理者在 GAS 指令碼屬性手動填入，
@@ -205,8 +216,7 @@ function doPost(e) {
       if (newPin.length < PIN_MIN_LENGTH) {
         return createJsonOutput({ ok: false, error: '新的家庭通行碼至少要 ' + PIN_MIN_LENGTH + ' 碼，請重新輸入' });
       }
-      PropertiesService.getScriptProperties().setProperty('FAMILY_PIN', newPin);
-      return createJsonOutput({ ok: true, pinRequired: true, serverTime: new Date().toISOString() });
+      return createJsonOutput(changeFamilyPin(newPin));
     }
 
     // 驗證家庭通行碼
@@ -232,7 +242,7 @@ function doPost(e) {
     if (reqId && result && result.ok === true) rememberRequest(reqId, result);
     return createJsonOutput(result);
   } catch (err) {
-    return createJsonOutput({ ok: false, error: err.message });
+    return createJsonOutput(serverErrorResponse(err));
   } finally {
     lock.releaseLock();
   }
@@ -268,7 +278,8 @@ function handleWriteAction(action, payload, auth) {
       }
       let actOk = true;
       if (act.action === 'updateItem') {
-        const result = updateItemData(itemRefFrom(act), act.charName, act.state, act.expDate, act.qty, act.textNote, act.spec);
+        // 離線補傳才看 editedAt：雲端在這之後被家人改過，就不蓋掉（STALE_EDIT）
+        const result = updateItemData(itemRefFrom(act), act.charName, act.state, act.expDate, act.qty, act.textNote, act.spec, act.editedAt);
         if (!result.ok) {
           actOk = false;
           skipped.push({
@@ -362,7 +373,10 @@ function handleWriteAction(action, payload, auth) {
   }
 
   if (action === 'deleteMember') {
-    deleteMemberRecord(payload.name);
+    const delRes = deleteMemberRecord(payload.name);
+    if (delRes && delRes.ok === false) {
+      return { ok: false, code: delRes.code, error: LAST_MEMBER_MSG };
+    }
     const inv = getInventoryData();
     return {
       ok: true,
@@ -519,6 +533,219 @@ function createJsonOutput(obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
+const BUSY_MSG = '雲端忙線中，請稍後再試';
+const SERVER_ERROR_MSG = '雲端暫時出了問題，請稍後再試；一直失敗請告訴管理者';
+const LAST_MEMBER_MSG = '至少要保留一位成員；請先新增別人，再刪這一位';
+
+/**
+ * 例外轉成給前端的白話訊息（U-03）：程式自己丟出的中文訊息照原樣回，
+ * 其他（試算表、網路等系統錯誤的英文原文）改回固定的中文訊息，原文只寫進記錄。
+ */
+function serverErrorResponse(err) {
+  const msg = String((err && err.message) || '');
+  console.error('後端錯誤：' + msg);
+  if (/[\u4e00-\u9fff]/.test(msg)) return { ok: false, error: msg };
+  return { ok: false, code: 'SERVER_ERROR', error: SERVER_ERROR_MSG };
+}
+
+// ---- 離線補傳的新舊判斷（STALE_EDIT） ----
+const STALE_EDIT_TOLERANCE_MS = 5 * 60 * 1000;  // 手機時鐘誤差容許 5 分鐘（工程顧問）
+
+/** 備註裡的「Updated: yyyy-MM-dd HH:mm」（臺北時間）轉成毫秒；沒有或格式不對回 NaN */
+function noteUpdatedMs(note) {
+  const m = String(note || '').match(/^Updated:\s*(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})\s*$/m);
+  return m ? Date.parse(m[1] + 'T' + m[2] + ':00+08:00') : NaN;
+}
+
+/**
+ * 雲端這一格在手機修改之後又被改過（超過容許誤差）就回 true。
+ * 沒帶 editedAt（舊前端）、格式不對，或比現在還晚超過容許誤差（手機時鐘快太多），一律當成沒帶。
+ */
+function isStaleEdit(note, editedAt, nowMs) {
+  if (editedAt === undefined || editedAt === null || editedAt === '') return false;
+  const edited = Date.parse(String(editedAt));
+  if (isNaN(edited) || edited > nowMs + STALE_EDIT_TOLERANCE_MS) return false;
+  const updated = noteUpdatedMs(note);
+  if (isNaN(updated)) return false;
+  return updated > edited + STALE_EDIT_TOLERANCE_MS;
+}
+
+// ---- 查附近 AED（POST） ----
+// 涵蓋臺澎金馬與東沙，概略範圍：只擋明顯錯誤的值，不必精準到海岸線（工程顧問）
+const AED_LAT_MIN = 20.5, AED_LAT_MAX = 26.5, AED_LNG_MIN = 116.5, AED_LNG_MAX = 122.5;
+const BAD_LOCATION_MSG = '沒有取得位置，無法查附近的 AED';
+
+function getAedsByPost(payload) {
+  const lat = (payload.lat === '' || payload.lat === null || payload.lat === undefined) ? NaN : Number(payload.lat);
+  const lng = (payload.lng === '' || payload.lng === null || payload.lng === undefined) ? NaN : Number(payload.lng);
+  if (!isFinite(lat) || !isFinite(lng) || lat < AED_LAT_MIN || lat > AED_LAT_MAX || lng < AED_LNG_MIN || lng > AED_LNG_MAX) {
+    return { ok: false, code: 'BAD_LOCATION', aeds: [], error: BAD_LOCATION_MSG };
+  }
+  return getNearbyAeds(lat, lng);
+}
+
+// ---- 健康欄位編碼（和前端 encryptField 相同；這是編碼不是加密，S-03） ----
+// ENC：舊格式，XOR＋Base64，無法驗證解得對不對。
+// ENC2：明文前面加 8 位十六進位的 FNV-1a 檢查碼再 XOR＋Base64，解錯碼時檢查碼對不上（工程顧問、災防顧問 12/23）。
+const HEALTH_ENC_PREFIX = 'ENC:';
+const HEALTH_ENC2_PREFIX = 'ENC2:';
+const HEALTH_HEADERS = ['血型', '過敏與用藥', '緊急聯絡人', '特殊醫療備註'];
+
+function utf8Bytes(str) {
+  const out = [];
+  for (let i = 0; i < str.length; i++) {
+    let cp = str.charCodeAt(i);
+    if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < str.length) {
+      const lo = str.charCodeAt(i + 1);
+      if (lo >= 0xDC00 && lo <= 0xDFFF) { cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00); i++; }
+    }
+    if (cp < 0x80) out.push(cp);
+    else if (cp < 0x800) out.push(0xC0 | (cp >> 6), 0x80 | (cp & 63));
+    else if (cp < 0x10000) out.push(0xE0 | (cp >> 12), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63));
+    else out.push(0xF0 | (cp >> 18), 0x80 | ((cp >> 12) & 63), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63));
+  }
+  return out;
+}
+
+/** 嚴格 UTF-8 解碼（同 TextDecoder fatal）：不合法回 null */
+function utf8DecodeStrict(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length;) {
+    const b = bytes[i];
+    let cp, n;
+    if (b < 0x80) { cp = b; n = 0; }
+    else if (b >= 0xC2 && b <= 0xDF) { cp = b & 31; n = 1; }
+    else if (b >= 0xE0 && b <= 0xEF) { cp = b & 15; n = 2; }
+    else if (b >= 0xF0 && b <= 0xF4) { cp = b & 7; n = 3; }
+    else return null;
+    for (let k = 1; k <= n; k++) {
+      const c = bytes[i + k];
+      if (c === undefined || (c & 0xC0) !== 0x80) return null;
+      cp = (cp << 6) | (c & 63);
+    }
+    if ((n === 2 && (cp < 0x800 || (cp >= 0xD800 && cp <= 0xDFFF))) || (n === 3 && (cp < 0x10000 || cp > 0x10FFFF))) return null;
+    s += cp < 0x10000 ? String.fromCharCode(cp) : String.fromCharCode(0xD800 + ((cp - 0x10000) >> 10), 0xDC00 + ((cp - 0x10000) & 1023));
+    i += n + 1;
+  }
+  return s;
+}
+
+function fnv1aHex(bytes) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < bytes.length; i++) {
+    h ^= bytes[i];
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return ('0000000' + h.toString(16)).slice(-8);
+}
+
+function xorWithPin(bytes, pin) {
+  const k = utf8Bytes(String(pin));
+  return bytes.map((b, i) => b ^ k[i % k.length]);
+}
+
+function base64ToBytes(b64) {
+  return Utilities.base64Decode(b64).map(b => b & 0xFF);
+}
+
+function bytesToBase64(bytes) {
+  return Utilities.base64Encode(bytes.map(b => (b > 127 ? b - 256 : b)));
+}
+
+function encodeHealthEnc2(plain, pin) {
+  const body = utf8Bytes(String(plain));
+  return HEALTH_ENC2_PREFIX + bytesToBase64(xorWithPin(utf8Bytes(fnv1aHex(body)).concat(body), pin));
+}
+
+/**
+ * 用 pin 解開健康欄位。回傳 { ok, plain }：
+ * ENC2 要檢查碼對得上；ENC 只能要求解出合法 UTF-8（舊格式的已知限制）。不是編碼過的值回 ok:false。
+ */
+function decodeHealthValue(val, pin) {
+  const v = String(val || '');
+  const isEnc2 = v.indexOf(HEALTH_ENC2_PREFIX) === 0;
+  if (!isEnc2 && v.indexOf(HEALTH_ENC_PREFIX) !== 0) return { ok: false };
+  let bytes;
+  try {
+    bytes = xorWithPin(base64ToBytes(v.slice(isEnc2 ? HEALTH_ENC2_PREFIX.length : HEALTH_ENC_PREFIX.length)), pin);
+  } catch (e) {
+    return { ok: false };
+  }
+  const text = utf8DecodeStrict(bytes);
+  if (text === null) return { ok: false };
+  if (!isEnc2) return { ok: true, plain: text };
+  if (text.length < 8) return { ok: false };
+  const plain = text.slice(8);
+  return fnv1aHex(utf8Bytes(plain)) === text.slice(0, 8) ? { ok: true, plain: plain } : { ok: false };
+}
+
+/**
+ * 換家庭通行碼（A5）：在全域鎖內，先用舊碼解開成員表的健康欄位、改用新碼存成 ENC2，寫回成功才換碼；
+ * 換碼失敗就把原值寫回。解不開的格子原樣保留，計入 unreadable。
+ */
+function changeFamilyPin(newPin) {
+  const props = PropertiesService.getScriptProperties();
+  const oldPin = props.getProperty('FAMILY_PIN') || '';
+  const failMsg = '沒有換成功，請稍後再試；家庭通行碼還是原來的';
+  let re;
+  try {
+    re = reencodeMemberHealth(oldPin, newPin);
+  } catch (err) {
+    console.error('換碼前重新編碼健康資料失敗：' + (err && err.message));
+    return { ok: false, code: 'PIN_REENCODE_FAILED', error: failMsg };
+  }
+  try {
+    props.setProperty('FAMILY_PIN', newPin);
+  } catch (err) {
+    console.error('換碼失敗：' + (err && err.message));
+    try {
+      re.restore();
+    } catch (restoreErr) {
+      console.error('還原健康資料失敗：' + restoreErr.message);
+    }
+    return { ok: false, code: 'PIN_CHANGE_FAILED', error: failMsg };
+  }
+  return { ok: true, pinRequired: true, reencoded: { cells: re.cells, unreadable: re.unreadable }, serverTime: new Date().toISOString() };
+}
+
+function reencodeMemberHealth(oldPin, newPin) {
+  const result = { cells: 0, unreadable: 0, restore: function () {} };
+  if (oldPin === newPin) return result;
+  const sheet = openFamilySpreadsheet().getSheetByName('Members');
+  if (!sheet) return result;
+  const data = sheet.getDataRange().getValues();
+  if (data.length < 2) return result;
+  const headers = data[0].map(h => String(h).trim());
+  const cols = HEALTH_HEADERS.map(h => headers.indexOf(h)).filter(c => c >= 0);  // 用標題找欄，不寫死欄號
+  // 只改有編碼的格子，一格一格寫：整欄寫回會把電話等純文字（例如開頭的 0）改掉
+  const changes = [];
+  cols.forEach(c => {
+    for (let r = 1; r < data.length; r++) {
+      const v = data[r][c];
+      if (typeof v !== 'string' || (v.indexOf(HEALTH_ENC_PREFIX) !== 0 && v.indexOf(HEALTH_ENC2_PREFIX) !== 0)) continue;
+      const dec = decodeHealthValue(v, oldPin);
+      if (!dec.ok) { result.unreadable++; continue; }
+      changes.push({ row: r + 1, col: c + 1, before: v, after: encodeHealthEnc2(dec.plain, newPin) });
+    }
+  });
+  result.cells = changes.length;
+  const written = [];
+  const restoreAll = () => {
+    written.forEach(w => sheet.getRange(w.row, w.col).setValue(w.before));
+  };
+  try {
+    changes.forEach(w => {
+      sheet.getRange(w.row, w.col).setValue(w.after);
+      written.push(w);
+    });
+  } catch (err) {
+    try { restoreAll(); } catch (e) { console.error('還原健康資料失敗：' + e.message); }
+    throw err;
+  }
+  result.restore = restoreAll;
+  return result;
+}
+
 /**
  * 取得物資分頁
  * - 有設 INVENTORY_SHEET_NAME：只用這個名稱的分頁；找不到就停止同步（不退回第一頁，避免寫進封存的年度頁，D-01）
@@ -662,7 +889,7 @@ function getInventoryData() {
   return { sheetName: targetSheet.getName(), characters: characters.map(c => c.name), items: items };
 }
 
-function updateItemData(ref, charName, state, expDate, qty, textNote, spec) {
+function updateItemData(ref, charName, state, expDate, qty, textNote, spec, editedAt) {
   const ss = openFamilySpreadsheet();
   const targetSheet = getTargetSheet(ss);
   const data = targetSheet.getDataRange().getValues();
@@ -681,6 +908,9 @@ function updateItemData(ref, charName, state, expDate, qty, textNote, spec) {
     return { ok: false, code: 'UNKNOWN_MEMBER', itemName: loc.itemName };
   }
   const cell = targetSheet.getRange(rowNum, colIndex);
+  if (isStaleEdit(cell.getNote(), editedAt, Date.now())) {
+    return { ok: false, code: 'STALE_EDIT', itemName: loc.itemName };
+  }
 
   if (state === 'ready') cell.setValue((qty && String(qty).trim() !== '') ? sanitizeCell(String(qty).trim()) : 'v');
   else if (state === 'missing') cell.setValue('x');
@@ -1133,6 +1363,7 @@ function itemRefFrom(p) {
 function itemErrorMessage(code) {
   if (code === 'UNKNOWN_MEMBER') return '雲端找不到這位成員，請重新同步後再改一次';
   if (code === 'ITEM_NOT_FOUND') return '這項物資可能已被其他人修改或刪除，已改為不寫入，請重新同步後再確認';
+  if (code === 'STALE_EDIT') return '家人在你離線時改過這一項，你的修改沒有寫入。請重新同步看最新的內容';
   if (code === 'ITEM_MOVED') return '這項物資已經被其他人修改，已改為不寫入，請重新同步後再確認';
   return '這項物資在雲端的位置已經變了，請重新同步後再改一次';
 }
@@ -1332,9 +1563,20 @@ function addMemberRecord(name, avatar, buddy, defaultState, blood, medical, iceC
   const data = targetSheet.getDataRange().getValues();
   const charRowIndex = findCharRowIndex(data);
 
+  const memberRow = [
+    cleanName, avatar || '🧑', buddy || '🐾',
+    blood || '', medical || '', iceContact || '', rallyNote || '',
+    memberType || ((cleanName.endsWith('+') || cleanName === '家庭儲備') ? 'pack' : 'main'),
+    mobility || 'self', firstAidSkill || '', cleanPlace
+  ];
   const existingHeaders = data[charRowIndex].map(v => String(v).trim());
   if (existingHeaders.includes(cleanName)) {
-    throw new Error('成員名稱已存在：' + cleanName);
+    // 上次新增到一半（物資表已有這一欄、成員表沒寫到）：補寫成員表，不回「已存在」，健康資料才不會掉
+    if (findMemberRowNum(getMembersSheet(ss, []), cleanName) > 0) {
+      throw new Error('成員名稱已存在：' + cleanName);
+    }
+    upsertMemberRow(getMembersSheet(ss, []), memberRow);
+    return true;
   }
 
   let insertCol = 3;
@@ -1344,6 +1586,22 @@ function addMemberRecord(name, avatar, buddy, defaultState, blood, medical, iceC
   }
 
   targetSheet.insertColumnBefore(insertCol);
+  try {
+    fillNewMemberColumn(targetSheet, charRowIndex, insertCol, cleanName, defaultState);
+    upsertMemberRow(getMembersSheet(ss, []), memberRow);
+  } catch (err) {
+    // 中途失敗：刪掉這次插的欄，重試時才不會說「名稱已存在」
+    try {
+      targetSheet.deleteColumn(insertCol);
+    } catch (delErr) {
+      console.error('新增成員失敗後刪除新欄也失敗：' + delErr.message);
+    }
+    throw err;
+  }
+  return true;
+}
+
+function fillNewMemberColumn(targetSheet, charRowIndex, insertCol, cleanName, defaultState) {
   targetSheet.getRange(charRowIndex + 1, insertCol).setValue(sanitizeCell(cleanName));
 
   const updatedData = targetSheet.getDataRange().getValues();
@@ -1368,15 +1626,22 @@ function addMemberRecord(name, avatar, buddy, defaultState, blood, medical, iceC
       targetSheet.getRange(r + 1, insertCol).setValue(sanitizeCell(defaultState));
     }
   }
+}
 
-  const mType = memberType || ((cleanName.endsWith('+') || cleanName === '家庭儲備') ? 'pack' : 'main');
-  const mSheet = getMembersSheet(ss, []);
-  mSheet.appendRow(sanitizeRow([
-    cleanName, avatar || '🧑', buddy || '🐾',
-    blood || '', medical || '', iceContact || '', rallyNote || '',
-    mType, mobility || 'self', firstAidSkill || '', cleanPlace
-  ]));
-  return true;
+function findMemberRowNum(mSheet, name) {
+  const mData = mSheet.getDataRange().getValues();
+  for (let i = 1; i < mData.length; i++) {
+    if (String(mData[i][0]).trim() === name) return i + 1;
+  }
+  return 0;
+}
+
+/** 成員表已有同名列（上次新增到一半留下的）就覆寫那一列，沒有才新增，避免重複兩列 */
+function upsertMemberRow(mSheet, row) {
+  const clean = sanitizeRow(row);
+  const rowNum = findMemberRowNum(mSheet, String(row[0]));
+  if (rowNum > 0) mSheet.getRange(rowNum, 1, 1, clean.length).setValues([clean]);
+  else mSheet.appendRow(clean);
 }
 
 function updateMemberRecord(oldName, newName, avatar, buddy, blood, medical, iceContact, rallyNote, memberType, mobility, firstAidSkill, place) {
@@ -1438,8 +1703,12 @@ function deleteMemberRecord(name) {
   const data = targetSheet.getDataRange().getValues();
   const charRowIndex = findCharRowIndex(data);
 
-  const colIndex = data[charRowIndex].map(v => String(v).trim()).indexOf(cleanName) + 1;
+  const headers = data[charRowIndex].map(v => String(v).trim());
+  const colIndex = headers.indexOf(cleanName) + 1;
   if (colIndex > 2) {
+    // 成員欄全空的列會被當成分類列：刪掉最後一欄，所有物資都會變成分類列
+    const memberCols = headers.slice(2).filter(h => h && h !== '確認日期').length;
+    if (memberCols <= 1) return { ok: false, code: 'LAST_MEMBER' };
     targetSheet.deleteColumn(colIndex);
   }
 
@@ -2136,15 +2405,20 @@ function getNearbyAeds(centerLat, centerLng) {
     for (let i = 1; i < lines.length; i++) {
       const line = lines[i];
       if (!line) continue;
-      const cols = line.split(',');
-      if (cols.length <= Math.max(latIdx, lngIdx)) continue;
+      // 有引號的列（地址含逗號）用 parseCsv，否則欄位會錯位、整列被略過；其餘照舊用 split 以免太慢
+      let cols;
+      if (line.indexOf('"') >= 0) {
+        try { cols = Utilities.parseCsv(line)[0]; } catch (e) { continue; }
+      } else {
+        cols = line.split(',');
+      }
+      if (!cols || cols.length <= Math.max(latIdx, lngIdx)) continue;
       const lat = parseFloat(cols[latIdx]);
       const lng = parseFloat(cols[lngIdx]);
       if (isNaN(lat) || isNaN(lng)) continue;
       if (Math.abs(lat - centerLat) > 0.032 || Math.abs(lng - centerLng) > 0.035) continue;
 
-      let rowParsed = cols;
-      try { rowParsed = Utilities.parseCsv(line)[0]; } catch (e) {}
+      const rowParsed = cols;
       const dLat = (lat - centerLat) * Math.PI / 180;
       const dLng = (lng - centerLng) * Math.PI / 180;
       const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
@@ -2165,7 +2439,8 @@ function getNearbyAeds(centerLat, centerLng) {
     candidates.sort((x, y) => x.dist - y.dist);
     return { ok: true, aeds: candidates.slice(0, 25), fetchedAt: new Date().toISOString() };
   } catch (err) {
-    return { ok: false, aeds: [], error: err.message };
+    console.error('查 AED 失敗：' + (err && err.message));
+    return { ok: false, aeds: [], error: '暫時查不到 AED 資料，請稍後再試' };
   }
 }
 

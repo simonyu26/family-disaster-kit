@@ -248,7 +248,7 @@
         const p = document.getElementById('fa-pane-' + k);
         if (p) p.style.display = (k === tab) ? 'block' : 'none';
         const src = document.getElementById('fa-src-' + k); // 出處在步驟外面，朗讀不會唸到（工程顧問）
-        if (src) src.style.display = (k === tab) ? 'block' : 'none';
+        if (src) src.hidden = (k !== tab);
       });
       document.querySelectorAll('#fa-tab-chips .city-chip').forEach(el => {
         el.classList.toggle('active', el.getAttribute('data-fa') === tab);

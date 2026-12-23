@@ -619,6 +619,7 @@
     .decision-result .dec-rain { margin-top: 4px; }
     .dec-hint { font-size: 0.75rem; color: var(--text-muted); margin-top: 4px; line-height: 1.5; }
     .src-note { font-size: 0.75rem; color: var(--text-muted); margin-top: 6px; line-height: 1.5; }
+    .src-note[hidden] { display: none; }
     body.emergency-mode .src-note { font-size: 16px; color: var(--em-text); }
     .fa-step-gap { margin-top: 4px; }
     .shelter-link { text-decoration: none; text-align: center; }

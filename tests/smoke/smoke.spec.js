@@ -246,10 +246,10 @@ test.describe('應變文字（工項 77）', () => {
     await expect(pane).toContainText('單手掌根壓胸 5 次');
     await expect(pane).not.toContainText('兩指');
     await expect(pane).not.toContainText('出處');
-    await expect(page.locator('#fa-src-choke')).toHaveCSS('display', 'block');
+    expect(await page.evaluate(() => document.getElementById('fa-src-choke').hidden)).toBe(false);
     await expect(page.locator('#fa-src-choke')).toContainText('審閱日期');
     await page.evaluate(() => setFirstAidTab('cpr'));
-    await expect(page.locator('#fa-src-choke')).toHaveCSS('display', 'none');
+    expect(await page.evaluate(() => document.getElementById('fa-src-choke').hidden)).toBe(true);
     expect(errors, errors.join('\n')).toEqual([]);
   });
   test('過敏未填不寫成「無」；範本不預填血型與過敏；舊範本值有提醒', async ({ page }) => {

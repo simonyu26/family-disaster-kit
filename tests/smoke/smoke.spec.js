@@ -313,10 +313,13 @@ test.describe('AED 參考點（工項 78）', () => {
   });
   test('查 AED 時座標只送到小數 3 位', async ({ page }) => {
     const errors = await open(page, site.url + '/index.html', { geo: false });
-    const asked = [];
-    // 這個網域會經過 Service Worker，用 context.route 才攔得到
-    await page.context().route(u => /overpass-api\.de/.test(u.toString()), r => { asked.push(decodeURIComponent(r.request().url())); return r.fulfill({ status: 200, contentType: 'application/json', body: '{"elements":[]}' }); });
-    await page.evaluate(() => { userPos = { lat: 22.6301234, lng: 120.3009876, acc: 10, ts: Date.now(), time: '' }; return loadNearbyAeds(false); });
+    // 直接在頁面裡攔 fetch 記下網址：不經 Service Worker、不連外網，各瀏覽器結果一致（CI 有真網路）
+    const asked = await page.evaluate(async () => {
+      const urls = []; const realFetch = window.fetch;
+      window.fetch = async (u, o) => { urls.push(decodeURIComponent(String(u)) + ' ' + decodeURIComponent(String((o && o.body) || ''))); return new Response('{"elements":[]}', { status: 200, headers: { 'Content-Type': 'application/json' } }); };
+      try { userPos = { lat: 22.6301234, lng: 120.3009876, acc: 10, ts: Date.now(), time: '' }; await loadNearbyAeds(false); } finally { window.fetch = realFetch; }
+      return urls;
+    });
     expect(asked.length).toBeGreaterThan(0);
     expect(asked[0]).toContain('22.63,120.301');
     expect(asked[0]).not.toContain('22.6301234');
@@ -326,7 +329,12 @@ test.describe('AED 參考點（工項 78）', () => {
     const errors = await open(page, site.url + '/index.html', { geo: false });
     page.on('dialog', d => d.accept());
     await page.evaluate(({ aeds, loc }) => { locationsData = [loc]; aedsByLocCache = { l1: aeds }; localStorage.setItem('camp_aeds_by_loc_v22', JSON.stringify(aedsByLocCache)); }, { aeds: AEDS, loc: LOC });
-    await page.evaluate(() => downloadAllLocationsOfflinePack());
+    // 外部網址一律失敗（CI 有真網路，不能靠連不出去來模擬）
+    await page.evaluate(async () => {
+      const realFetch = window.fetch;
+      window.fetch = (u, o) => new URL(String(u), location.href).origin === location.origin ? realFetch(u, o) : Promise.reject(new TypeError('Failed to fetch'));
+      try { await downloadAllLocationsOfflinePack(); } finally { window.fetch = realFetch; }
+    });
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('camp_aeds_by_loc_v22')).l1.length)).toBe(2);
     const prog = await page.locator('#tile-progress').innerText();
     expect(prog).toContain('沒下載到');

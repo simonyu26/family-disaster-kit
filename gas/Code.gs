@@ -28,7 +28,7 @@ function openFamilySpreadsheet() {
 }
 
 // 後端版本號（WP-06）：每次請擁有者重貼 Code.gs 都要加一，並寫進 CHANGELOG 的 [gas] 標題
-const BACKEND_VERSION = 'v1.13';
+const BACKEND_VERSION = 'v1.14';
 
 const PIN_MIN_LENGTH = 6;
 const PIN_MAX_FAILURES = 10;           // 10 分鐘內猜錯 10 次就鎖定（#14：全域計數可被外人故意鎖住，放寬門檻）
@@ -851,28 +851,32 @@ function editExistingItem(ref, newName, newCategory) {
   }
 
   const cleanNewCat = (newCategory || currentCat).trim();
-  targetSheet.getRange(row, 2).setValue(sanitizeCell(cleanNewName));
 
-  if (cleanNewCat === currentCat) return { ok: true, id: loc.id };
+  // 同分類只改名：一格寫入，沒有半列的問題
+  if (cleanNewCat === currentCat) {
+    targetSheet.getRange(row, 2).setValue(sanitizeCell(cleanNewName));
+    return { ok: true, id: loc.id };
+  }
 
+  // 換分類搬列（v1.14）：先在新位置把舊列整列複製過去（值、公式、備註、格式），
+  // 新名稱只寫在新列；核對舊列還在原處才刪。原本先改名、刪舊列再插新列，中途失敗會讓物資整個不見；
+  // 現在任何一步失敗，舊列都原封不動。成員欄右邊家人自己加的欄位（例如確認日期）也一起搬。
   const maxCol = targetSheet.getLastColumn();
-  const rowRange = targetSheet.getRange(row, 1, 1, maxCol);
-  const rowValues = rowRange.getValues()[0];
-  const rowNotes = rowRange.getNotes()[0];
+  const oldName = targetSheet.getRange(row, 2).getValue();
+  const oldNoteB = targetSheet.getRange(row, 2).getNote() || '';
+  const oldId = parseItemId(oldNoteB);
+  const newNameCell = sanitizeCell(cleanNewName);
 
-  targetSheet.deleteRow(row);
-
-  const updatedData = targetSheet.getDataRange().getValues();
+  // 在舊列還在的表上找插入位置（舊列在原分類，不會落在目標分類的範圍內）
   let insertAfterRow = -1;
   let inTargetCat = false;
-
-  for (let i = charRowIndex + 1; i < updatedData.length; i++) {
-    const cellName = updatedData[i][1] ? String(updatedData[i][1]).trim() : '';
+  for (let i = charRowIndex + 1; i < data.length; i++) {
+    const cellName = data[i][1] ? String(data[i][1]).trim() : '';
     if (!cellName || cellName === '確認日期' || cellName === '背包狀態確認' || cellName === '背包減重') continue;
 
     let isCatRow = true;
     for (let c of allChars) {
-      if (updatedData[i][c.colIndex] !== '' && updatedData[i][c.colIndex] !== undefined) {
+      if (data[i][c.colIndex] !== '' && data[i][c.colIndex] !== undefined) {
         isCatRow = false;
         break;
       }
@@ -892,21 +896,97 @@ function editExistingItem(ref, newName, newCategory) {
     }
   }
 
+  const ownNames = [oldName, newNameCell, cleanNewName];
   let targetRow;
+  let oldRowNow;
+  let undoNewRow;  // 放棄搬移時清掉新寫的列（盡力而為，失敗不丟錯）
+  let canUndoAfterDelete;  // 刪舊列丟錯後還能不能收回新列（見下方）
   if (inTargetCat && insertAfterRow > 0) {
+    const maxRowsBefore = targetSheet.getMaxRows();
     targetSheet.insertRowAfter(insertAfterRow);
     targetRow = insertAfterRow + 1;
+    oldRowNow = row > insertAfterRow ? row + 1 : row;  // 往上搬時舊列被推下一格
+    undoNewRow = () => removeOwnMovedRow(targetSheet, targetRow, ownNames, oldNoteB, maxRowsBefore + 1);
+    canUndoAfterDelete = true;  // removeOwnMovedRow 會核對總列數：舊列其實已刪時列數不對，會跳過
   } else {
+    // 沒有目標分類：在最後面寫分類列（只寫 B 欄）與物資列；沒有插列
     const lastRow = targetSheet.getLastRow();
     targetSheet.getRange(lastRow + 1, 2).setValue(sanitizeCell(cleanNewCat));
     targetRow = lastRow + 2;
+    oldRowNow = row;
+    undoNewRow = () => clearOwnAppendedRows(targetSheet, lastRow + 1, maxCol);
+    // 刪舊列丟錯但其實已刪掉時（GAS 逾時常見），下面整片上移一格，lastRow+1 起變成剛搬好的物資列，
+    // 這時清除會清掉唯一的一份。所以刪舊列失敗後不清，最壞是兩筆（工程顧問 12/22）
+    canUndoAfterDelete = false;
   }
 
-  rowValues[1] = cleanNewName;
-  const newRange = targetSheet.getRange(targetRow, 1, 1, maxCol);
-  newRange.setValues([sanitizeRow(rowValues)]);
-  newRange.setNotes([rowNotes]);  // B 欄備註（含 ID）跟著整列搬過去
+  try {
+    targetSheet.getRange(oldRowNow, 1, 1, maxCol).copyTo(targetSheet.getRange(targetRow, 1, 1, maxCol));
+    targetSheet.getRange(targetRow, 2).setValue(newNameCell);
+  } catch (err) {
+    undoNewRow();
+    throw err;  // 丟出原本的錯誤，前端保留佇列重送
+  }
+
+  // 刪舊列前重新定位：有 ID 時用 ID 找，除了新列之外剛好一列、而且就是算出來的舊列號；
+  // 沒有 ID 時核對那一列的名稱與備註沒變。不一致就放棄新列、不刪任何舊資料
+  if (!isOldRowStill(targetSheet, charRowIndex, oldRowNow, targetRow, oldId, oldName, oldNoteB)) {
+    undoNewRow();
+    return { ok: false, code: 'ITEM_MOVED', itemName: String(oldName || '') };
+  }
+  try {
+    targetSheet.deleteRow(oldRowNow);
+  } catch (err) {
+    // 盡量回到搬移前。收不回時兩列都在、ID 相同，下次寫入前 ensureItemIds 會換新，
+    // 變成兩筆同名物資（資料不會少，請家人手動刪一筆）
+    if (canUndoAfterDelete) undoNewRow();
+    throw err;
+  }
   return { ok: true, id: loc.id };
+}
+
+// 刪舊列前確認它還在原處（v1.14）
+function isOldRowStill(sheet, charRowIndex, oldRowNow, targetRow, oldId, oldName, oldNoteB) {
+  const cell = sheet.getRange(oldRowNow, 2);
+  if ((cell.getNote() || '') !== oldNoteB || cell.getValue() !== oldName) return false;
+  if (!oldId) return true;
+  const firstRow = charRowIndex + 2;
+  const lastRow = sheet.getLastRow();
+  if (lastRow < firstRow) return false;
+  const notes = sheet.getRange(firstRow, 2, lastRow - firstRow + 1, 1).getNotes();
+  const others = [];
+  for (let i = 0; i < notes.length; i++) {
+    const r = firstRow + i;
+    if (r !== targetRow && parseItemId(notes[i][0]) === oldId) others.push(r);
+  }
+  return others.length === 1 && others[0] === oldRowNow;
+}
+
+// 放棄搬移時，刪掉自己插的新列（v1.14）。只有總列數仍是插列後的數目、
+// 那一列 B 欄是空的或是這次的舊名／新名、備註是空的或是搬過去的備註時才刪；刪除失敗就吞掉。
+function removeOwnMovedRow(sheet, row, names, note, expectedMaxRows) {
+  try {
+    if (sheet.getMaxRows() !== expectedMaxRows) return;
+    const cell = sheet.getRange(row, 2);
+    const v = cell.getValue();
+    const n = cell.getNote() || '';
+    const nameOk = v === '' || names.some(x => v === x || "'" + v === x);  // 試算表會吃掉防注入的單引號
+    if (!nameOk || (n !== '' && n !== note)) return;
+    sheet.deleteRow(row);
+  } catch (cleanupErr) {
+    console.error('清除搬移的新列失敗：' + cleanupErr.message);
+  }
+}
+
+// 新分類路徑放棄時，清掉最後面自己寫的分類列與物資列（沒有插列，所以清內容與備註，不刪列）
+function clearOwnAppendedRows(sheet, firstRow, maxCol) {
+  try {
+    const range = sheet.getRange(firstRow, 1, 2, maxCol);
+    range.clearContent();
+    range.clearNote();
+  } catch (cleanupErr) {
+    console.error('清除新分類列失敗：' + cleanupErr.message);
+  }
 }
 
 function deleteExistingItem(ref) {

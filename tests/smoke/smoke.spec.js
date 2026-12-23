@@ -335,6 +335,90 @@ test.describe('AED 參考點（工項 78）', () => {
   });
 });
 
+// 工項 79：訊號弱、更新到一半斷網時也打得開；離線圖磚有上限
+test.describe('打不開的情況（工項 79）', () => {
+  // 每項用自己的伺服器，才能模擬壞網路而不影響其他測試
+  async function withSite(fn) {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'smoke-net-'));
+    fs.cpSync(ROOT, tmp, { recursive: true, filter: s => !/[\\/](node_modules|\.git|test-results|tests)([\\/]|$)/.test(s) });
+    const s2 = await startServer(tmp);
+    try { await fn(s2, tmp); } finally { await s2.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+  }
+  async function waitSw(page) {
+    await page.waitForFunction(() => navigator.serviceWorker && navigator.serviceWorker.controller, null, { timeout: 15_000 }).catch(async () => { await page.reload(); });
+    await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 15_000 });
+  }
+  test('伺服器收下連線但不回應：3.5 秒內開出緊急模式', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Playwright 的 WebKit 不支援 Service Worker 離線測試');
+    await withSite(async s2 => {
+      const errors = await open(page, s2.url + '/index.html');
+      await waitSw(page);
+      await page.waitForTimeout(500);
+      s2.setNet({ hang: p => true });
+      const t0 = Date.now();
+      await page.reload({ waitUntil: 'commit' });
+      await page.waitForFunction(() => typeof toggleEmergencyMode === 'function', null, { timeout: 10_000 });
+      await enterEmergency(page);
+      const ms = Date.now() - t0;
+      expect(ms, `開出緊急模式花了 ${ms}ms`).toBeLessThan(3500);
+      await expect(page.locator('#guide-sop-pane .sos-triage-btn')).toHaveCount(4);
+      s2.setNet({});
+      expect(errors, errors.join('\n')).toEqual([]);
+    });
+  });
+  test('更新到一半斷網：只抓到新首頁、其他檔沒抓到，之後離線重開緊急模式仍可用', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Playwright 的 WebKit 不支援 Service Worker 離線測試');
+    await withSite(async (s2, tmp) => {
+      const errors = await open(page, s2.url + '/index.html');
+      await waitSw(page);
+      await page.waitForTimeout(500);
+      // 發布新版：改版號，舊 SW 的快取裡沒有新網址的檔案
+      const NEW = APP_VERSION + '-half';
+      for (const f of fs.readdirSync(tmp, { recursive: true }).map(String).filter(f => /\.(html|js|css)$/.test(f) && !f.includes('vendor'))) {
+        const p = path.join(tmp, f); const t = fs.readFileSync(p, 'utf8');
+        if (t.includes(APP_VERSION)) fs.writeFileSync(p, t.split(APP_VERSION).join(NEW));
+      }
+      // 只有首頁抓得到，其他檔（含新的 sw.js）抓到一半就斷
+      s2.setNet({ drop: p => !(p === '/' || p.endsWith('/index.html')) });
+      await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
+      await page.waitForTimeout(1500);
+      await page.context().setOffline(true);
+      const before = errors.length;
+      await page.reload();
+      await page.waitForFunction(() => typeof switchTab === 'function');
+      await checkEmergencyUsable(page, { full: false });
+      await page.context().setOffline(false);
+      s2.setNet({});
+      const after = errors.slice(before);
+      expect(after, after.join('\n')).toEqual([]);
+    });
+  });
+  test('離線圖磚超過上限刪最早的；下載前會先說', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html');
+    const r = await page.evaluate(async () => {
+      const cache = await caches.open('disaster-map-tiles-v1');
+      const all = [];
+      for (let i = 0; i < TILE_CACHE_MAX + 5; i++) all.push(cache.put(`https://tile.openstreetmap.org/1/0/${i}.png`, new Response('x')));
+      await Promise.all(all);
+      const trimmed = await trimTileCacheToMax();
+      const keys = (await cache.keys()).map(k => k.url);
+      return { trimmed, n: keys.length, first: keys.includes('https://tile.openstreetmap.org/1/0/0.png'), last: keys.includes(`https://tile.openstreetmap.org/1/0/${TILE_CACHE_MAX + 4}.png`) };
+    });
+    expect(r.trimmed).toBe(5);
+    expect(r.n).toBe(3000);
+    expect(r.first).toBe(false);
+    expect(r.last).toBe(true);
+    let dialogText = '';
+    page.on('dialog', d => { dialogText = d.message(); d.dismiss(); });
+    await page.evaluate(() => { switchTab('map'); });
+    await page.waitForFunction(() => typeof mapInstance !== 'undefined' && mapInstance);
+    await page.evaluate(() => downloadAreaTiles());
+    expect(dialogText).toContain('離線地圖已達上限，較早下載的地區會被刪掉');
+    await page.evaluate(() => caches.delete('disaster-map-tiles-v1'));
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+});
+
 test('緊急模式：四大卡、報案、求救簡訊、止血帶、閃光、醫療卡、平安 QR、長按結束都能用', async ({ page }) => {
   const errors = await open(page, site.url + '/index.html');
   await checkEmergencyUsable(page);

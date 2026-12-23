@@ -12,8 +12,12 @@ const TYPES = {
 
 function startServer(root) {
   const base = path.resolve(root);
+  // 模擬壞網路（工項 79）：hang 收下連線但不回應（基地台壅塞）；drop 直接切斷連線（更新到一半斷網）。都是 (pathname) => boolean
+  const net = { hang: null, drop: null };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://localhost');
+    if (net.hang && net.hang(url.pathname)) return;
+    if (net.drop && net.drop(url.pathname)) { req.socket.destroy(); return; }
     let file = path.resolve(base, '.' + decodeURIComponent(url.pathname));
     // 只允許 root 底下的檔案：比對 path.relative，避免 /repo-evil 這類同前綴的路徑混過去（工程顧問）
     const rel = path.relative(base, file);
@@ -28,7 +32,7 @@ function startServer(root) {
   return new Promise(resolve => server.listen(0, '127.0.0.1', () => {
     // 關伺服器前先切斷瀏覽器還開著的連線：server.close() 會等所有連線自己結束，
     // 「改版後離線」切換離線／連網後，Chromium 偶爾留著一條連線，close() 卡到測試 60 秒逾時（12/6 main 上 chromium-390 失敗，本機重現 53 秒）
-    resolve({ url: `http://localhost:${server.address().port}`, close: () => new Promise(r => { server.close(r); server.closeAllConnections(); }) });
+    resolve({ url: `http://localhost:${server.address().port}`, setNet: (o) => Object.assign(net, { hang: null, drop: null }, o), close: () => new Promise(r => { server.close(r); server.closeAllConnections(); }) });
   }));
 }
 

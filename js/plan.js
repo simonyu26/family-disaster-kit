@@ -122,7 +122,8 @@
 
 
       const urls = [...urlSet];
-      if (!confirm(`準備為 ${targets.length} 個避難點位統一下載周邊離線圖磚（共 ${urls.length} 張）並同步快取各點周邊 AED，是否繼續？`)) return;
+      const overLimit = (await tileCacheCount()) + urls.length > TILE_CACHE_MAX;
+      if (!confirm(`準備為 ${targets.length} 個避難點位統一下載周邊離線圖磚（共 ${urls.length} 張）並同步快取各點周邊 AED，是否繼續？` + (overLimit ? `\n\n⚠️ ${TILE_LIMIT_MSG}` : ''))) return;
 
 
       const btn = document.getElementById('btn-download-all-pack'), progEl = document.getElementById('tile-progress');
@@ -153,16 +154,17 @@
       }
       localStorage.setItem('camp_aeds_by_loc_v22', JSON.stringify(aedsByLocCache));
       btn.disabled = false;
+      const trimmed = await trimTileCacheToMax();
       populateAedLocationSelect();
       renderSosInlineAeds(); renderAedLocations(); // 緊急頁清單先畫，地圖程式庫沒載入也看得到
       updateTileCacheCount();
       if (tileFail || aedFail) {
-        const msg = `⚠️ 有 ${tileFail} 張地圖、${aedFail} 個地點的 AED 沒下載到，請在網路穩定時再按一次。`;
+        const msg = `⚠️ 有 ${tileFail} 張地圖、${aedFail} 個地點的 AED 沒下載到，請在網路穩定時再按一次。` + (trimmed ? TILE_LIMIT_MSG : '');
         progEl.innerText = msg;
         showToast(msg, 'warn', { sticky: true });
       } else {
-        progEl.innerText = `✅ 已完成 ${targets.length} 個避難點之離線地圖與 AED 預載！`;
-        showToast('✅ 全點位離線地圖與周邊 AED 已安裝完成！', 'success');
+        progEl.innerText = `✅ 已完成 ${targets.length} 個避難點之離線地圖與 AED 預載！` + (trimmed ? TILE_LIMIT_MSG : '');
+        showToast(trimmed ? '⚠️ ' + TILE_LIMIT_MSG : '✅ 全點位離線地圖與周邊 AED 已安裝完成！', trimmed ? 'warn' : 'success', trimmed ? { sticky: true } : undefined);
       }
     }
 

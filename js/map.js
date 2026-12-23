@@ -201,6 +201,21 @@
     }
 
 
+    // 舊版 OSM「附近防空／避難設施」存下的地點沒有記來源：不逐筆加標籤，有存過地點就提醒一次（災防顧問）。
+    // 只有那個查詢會用這個預設名稱，所以這個名稱旁加「（請核對）」，只改顯示、不改資料。
+    const OSM_SHELTER_DEFAULT_NAME = '緊急避難設施';
+    const SHELTER_CHECK_NOTICE_KEY = 'camp_shelter_check_notice_done';
+    function updateShelterCheckNotice() {
+      const el = document.getElementById('shelter-check-notice');
+      if (!el) return;
+      el.hidden = !(locationsData && locationsData.length > 0) || localStorage.getItem(SHELTER_CHECK_NOTICE_KEY) === '1';
+    }
+    function dismissShelterCheckNotice() {
+      try { localStorage.setItem(SHELTER_CHECK_NOTICE_KEY, '1'); } catch (e) {}
+      updateShelterCheckNotice();
+    }
+
+
     function renderMapLocations() {
       populateAedLocationSelect();
       if (markersLayer) markersLayer.clearLayers();
@@ -210,6 +225,7 @@
         listEl.innerHTML = '<div style="text-align:center; padding:20px; color:var(--text-muted);">尚未建立任何避難點位</div>';
         return;
       }
+      updateShelterCheckNotice();
       locationsData.forEach(loc => {
         if (markersLayer) L.marker([loc.lat, loc.lng]).addTo(markersLayer).bindPopup(buildPopupEl([{ tag: 'b', text: `${locTypeLabel(loc.type)} ${loc.name}` }, { text: loc.note || '' }]));
         let distHTML = '<span style="color:var(--text-muted); font-size:0.75rem;">未定位</span>';
@@ -223,7 +239,7 @@
         card.className = 'loc-card';
         card.innerHTML = `
           <div style="flex:1; cursor:pointer;" data-act="focus-loc" data-lat="${Number(loc.lat)}" data-lng="${Number(loc.lng)}">
-            <div style="font-weight:800; font-size:0.95rem;">${escapeHtml(locTypeLabel(loc.type))} ${escapeHtml(loc.name)}</div>
+            <div style="font-weight:800; font-size:0.95rem;">${escapeHtml(locTypeLabel(loc.type))} ${escapeHtml(loc.name)}${loc.name === OSM_SHELTER_DEFAULT_NAME ? '（請核對）' : ''}</div>
             <div style="font-size:0.78rem; color:var(--text-muted); margin-top:2px;">${escapeHtml(loc.note || '無備註')}・(${Number(loc.lat).toFixed(4)}, ${Number(loc.lng).toFixed(4)})</div>
           </div>
           ${distHTML}

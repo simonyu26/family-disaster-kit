@@ -247,6 +247,8 @@
       ['cpr', 'bleed', 'choke'].forEach(k => {
         const p = document.getElementById('fa-pane-' + k);
         if (p) p.style.display = (k === tab) ? 'block' : 'none';
+        const src = document.getElementById('fa-src-' + k); // 出處在步驟外面，朗讀不會唸到（工程顧問）
+        if (src) src.style.display = (k === tab) ? 'block' : 'none';
       });
       document.querySelectorAll('#fa-tab-chips .city-chip').forEach(el => {
         el.classList.toggle('active', el.getAttribute('data-fa') === tab);
@@ -591,7 +593,8 @@
         return;
       }
       const mobLabels = { self: '🚶 自行行動', assist: '🤝 需攙扶', carry: '🦽 輪椅／抬送' };
-      box.innerHTML = mainChars.map(name => {
+      const tplNote = mainChars.some(n => isTemplateHealth(getMemberVisual(n))) ? `<div class="tpl-health-note">⚠️ ${TEMPLATE_HEALTH_NOTE}</div>` : '';
+      box.innerHTML = tplNote + mainChars.map(name => {
         const m = getMemberVisual(name);
         const bloodShow = m.blood ? escapeHtml(maskText(m.blood)) : '';
         const medShow = m.medical ? escapeHtml(maskText(m.medical)) : '<span style="color:var(--text-muted);">未填寫</span>';
@@ -977,7 +980,7 @@
       },
       shelter: {
         title: '🧭 什麼是「在宅垂直避難」與「建物快篩」？',
-        body: '借鏡日本內閣府指引：避難是「避開危險」，不一定要離開家。若大樓耐震良好且未出現柱牆 45 度 X 型裂縫或門框變形，在宅留守往往比去擁擠的避難所更安全；淹水時則往 3 樓以上高處移動。'
+        body: '避難是「避開危險」，不一定要離開家。若大樓耐震良好且未出現柱牆 45 度 X 型裂縫或門框變形，在宅留守往往比去擁擠的避難所更安全。淹水時，政府勸告撤離就照指示撤離；只有來不及撤離、房子是鋼筋混凝土又不在水岸邊時，才往 2 樓以上暫時避難（淹水部分依內政部 2025-10-01 說明）。土石流潛勢區一律以提早撤離為主。'
       },
       barrel: {
         title: '🔥 什麼是「木桶短板天數」與「滾動式輪替」？',

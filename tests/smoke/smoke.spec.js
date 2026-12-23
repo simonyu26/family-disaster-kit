@@ -188,6 +188,101 @@ test('「待同步」膠囊點擊範圍至少 48px 高', async ({ page }) => {
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
+// 工項 77：避難判定、噎到步驟、過敏未填、避難處所（文字依災防顧問 2026-12-23 定稿）
+test.describe('應變文字（工項 77）', () => {
+  async function decisionText(page, profile) {
+    await page.evaluate(p => {
+      if (p === null) localStorage.removeItem('camp_decision_profile_v22'); else localStorage.setItem('camp_decision_profile_v22', JSON.stringify(p));
+      loadDecisionAndReunify();
+    }, profile);
+    return page.evaluate(() => { const b = document.getElementById('decision-result-box'); return { text: b.innerText, cls: b.className, hazard: document.getElementById('dec-hazard').value }; });
+  }
+  test('避難判定：沒設定、舊的 safe 都當成還沒查；舊的 flood 照土石流撤離並請重選', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html');
+    for (const p of [null, { floor: 'mid', struct: 'good', hazard: 'safe' }]) {
+      const r = await decisionText(page, p);
+      expect(r.hazard).toBe('unknown');
+      expect(r.text).toContain('還不知道');
+      expect(r.text).not.toContain('✅');
+      expect(r.text).not.toContain('在宅避難為主');
+      expect(r.cls).toContain('neutral');
+    }
+    const r = await decisionText(page, { floor: 'high', struct: 'good', hazard: 'flood' });
+    expect(r.hazard).toBe('debris');
+    expect(r.text).toContain('一定要撤離');
+    expect(r.text).toContain('請重新選擇');
+    expect(r.cls).toContain('warn');
+    // 使用者改任一欄存檔後寫 v:2，不再要求重選
+    await page.evaluate(() => saveDecisionProfile());
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('camp_decision_profile_v22')));
+    expect(saved.v).toBe(2);
+    expect(saved.hazard).toBe('debris');
+    expect((await decisionText(page, saved)).text).not.toContain('請重新選擇');
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('避難判定：土石流任何樓層都撤離；淹水 3 樓以上不再是「就地垂直避難」', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html');
+    for (const floor of ['low', 'mid', 'high']) {
+      const r = await decisionText(page, { v: 2, floor, struct: 'good', hazard: 'debris' });
+      expect(r.text).toContain('一定要撤離');
+      expect(r.text).not.toContain('就地垂直避難');
+      expect(r.cls).toContain('warn');
+    }
+    const fh = await decisionText(page, { v: 2, floor: 'high', struct: 'good', hazard: 'flood' });
+    expect(fh.text).toContain('照指示撤離');
+    expect(fh.text).not.toContain('就地垂直避難');
+    expect(fh.cls).toContain('warn');
+    const fo = await decisionText(page, { v: 2, floor: 'mid', struct: 'old', hazard: 'flood' });
+    expect(fo.text).toContain('不適合留在家裡等水退');
+    const none = await decisionText(page, { v: 2, floor: 'mid', struct: 'good', hazard: 'none' });
+    expect(none.text).toContain('以在家避難為主');
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('噎到步驟：先拍背再推壓；出處在朗讀範圍外', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html');
+    await page.evaluate(() => setFirstAidTab('choke'));
+    const pane = page.locator('#fa-pane-choke');
+    await expect(pane).toContainText('拍背 5 次');
+    await expect(pane).toContainText('單手掌根壓胸 5 次');
+    await expect(pane).not.toContainText('兩指');
+    await expect(pane).not.toContainText('出處');
+    await expect(page.locator('#fa-src-choke')).toHaveCSS('display', 'block');
+    await expect(page.locator('#fa-src-choke')).toContainText('審閱日期');
+    await page.evaluate(() => setFirstAidTab('cpr'));
+    await expect(page.locator('#fa-src-choke')).toHaveCSS('display', 'none');
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('過敏未填不寫成「無」；範本不預填血型與過敏；舊範本值有提醒', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html');
+    await page.evaluate(() => initLocalFamilyTemplate('core3'));
+    await page.waitForTimeout(300);
+    const tpl = await page.evaluate(() => globalData.characters.map(n => getMemberVisual(n)).map(m => [m.blood, m.medical]));
+    tpl.forEach(([b, m]) => { expect(b).toBe(''); expect(m).toBe(''); });
+    await page.evaluate(() => openPlanPrintModal());
+    await expect(page.locator('#plan-print-content')).toContainText('未填（不代表沒有過敏）');
+    await expect(page.locator('#plan-print-content')).not.toContainText('範本的示範資料');
+    // 以前載入的範本：血型 O型、過敏「無特殊過敏」
+    await page.evaluate(() => { const n = globalData.characters.find(c => getMemberVisual(c).memberType === 'main'); localHealthMap[n] = { blood: 'O型', medical: '無特殊過敏', rallyNote: '' }; renderFamilyIdCards(); openPlanPrintModal(); });
+    await expect(page.locator('#family-idcards-box')).toContainText('範本的示範資料');
+    await expect(page.locator('#plan-print-content')).toContainText('範本的示範資料');
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('避難處所：改連官方專區，舊的地圖查詢已移除；存過地點提醒核對一次', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html');
+    await expect(page.locator('a.shelter-link')).toHaveAttribute('href', 'https://adr.npa.gov.tw/');
+    expect(await page.evaluate(() => typeof loadNearbyShelters)).toBe('undefined');
+    await page.evaluate(() => { locationsData = [{ id: 'l1', name: '緊急避難設施', type: 'rally', lat: 25.04, lng: 121.55, note: '' }]; switchTab('map'); renderMapLocations(); });
+    await expect(page.locator('#shelter-check-notice')).toBeVisible();
+    await expect(page.locator('#locations-list')).toContainText('緊急避難設施（請核對）');
+    await page.locator('#shelter-check-notice button').click();
+    await expect(page.locator('#shelter-check-notice')).toBeHidden();
+    await page.evaluate(() => renderMapLocations());
+    await expect(page.locator('#shelter-check-notice')).toBeHidden();
+    await noHScroll(page);
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+});
+
 test('緊急模式：四大卡、報案、求救簡訊、止血帶、閃光、醫療卡、平安 QR、長按結束都能用', async ({ page }) => {
   const errors = await open(page, site.url + '/index.html');
   await checkEmergencyUsable(page);

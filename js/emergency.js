@@ -614,7 +614,7 @@
       box.innerHTML = tplNote + mainChars.map(name => {
         const m = getMemberVisual(name);
         // 讀不出來時明說不代表沒有過敏；沒填寫「過敏未填」，不用灰色（工項 80，災防顧問）
-        const bloodShow = m.bloodUnreadable ? HEALTH_UNREADABLE_BLOOD : (m.blood ? escapeHtml(maskText(m.blood)) : '');
+        const bloodShow = m.bloodUnreadable ? HEALTH_UNREADABLE_BLOOD : (m.blood ? escapeHtml(maskText(m.blood)) : '血型未填');
         const medShow = m.medicalUnreadable ? `<span class="health-unreadable">${escapeHtml(HEALTH_UNREADABLE_MED)}</span>` : (m.medical ? escapeHtml(maskText(m.medical)) : '過敏未填');
         const noteShow = m.rallyNoteUnreadable ? '<span class="health-unreadable">⚠️ 讀不出來</span>' : (m.rallyNote ? escapeHtml(maskText(m.rallyNote)) : '<span style="color:var(--text-muted);">未填寫</span>');
         return `
@@ -632,7 +632,7 @@
                 <button class="btn btn-warn" style="padding:3px 7px; font-size:0.72rem;" data-act="hide-member" data-name="${escapeHtml(name)}" title="標記為備用背包（保留物資紀錄但不列防災卡）">🚫 移出</button>
               </div>
             </div>
-            <div><strong>💊 過敏／常用藥：</strong>${medShow}</div>
+            <div>${m.medicalUnreadable ? medShow : `<strong>💊 過敏／常用藥：</strong>${medShow}`}</div>
             <div style="margin-top:2px;"><strong>🩺 醫療與照顧備註：</strong>${noteShow}</div>
           </div>
         `;

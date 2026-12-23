@@ -499,6 +499,7 @@ test.describe('健康資料（工項 80）', () => {
     const card = await page.locator('#family-idcards-box').innerText();
     expect(card).toContain('過敏：讀不出來，不代表沒有過敏');
     expect(card).toContain('血型：讀不出來');
+    expect(card, '讀不出來時警示和標題併成一行').not.toContain('過敏／常用藥');
     const qr = await page.evaluate(() => JSON.stringify(familyQrParts().members));
     expect(qr).toContain('讀不出來，不代表沒有過敏');
     await expect(page.locator('#plan-print-content')).toContainText('過敏：讀不出來，不代表沒有過敏');

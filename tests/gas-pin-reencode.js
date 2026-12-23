@@ -51,6 +51,7 @@ const SAMPLES=['penicillin','O型','對花生過敏 🥜',''];
  const weak=ctx.decodeHealthValue(encLegacy('penicillin','1234'),'5678');
  ok(weak.ok&&weak.plain!=='penicillin','1 已知限制：舊格式 ENC 用錯碼仍會「解開」成別的字（記錄，不是要它過）');
  ok(ctx.decodeHealthValue(encLegacy('O型','1234'),'1234').plain==='O型','1 舊格式 ENC 用正確的碼還原');
+ ok(ctx.encodeHealthEnc2('penicillin','1234')==='ENC2:CQRXDVAHVgRBV11dUltfWFhc','1 和前端 PR 115 的對照值逐字相同（工程顧問重算）');
  let threw=false;try{ctx.encodeHealthEnc2('O型','');}catch(e){threw=true;}
  ok(threw&&!ctx.decodeHealthValue(enc2('O型','1234'),'').ok,'1 空通行碼：編碼丟錯、解碼回讀不出來（防呆）');
  ok(!ctx.decodeHealthValue('O型','1234').ok&&!ctx.decodeHealthValue('ENC:###','1234').ok,'1 沒編碼的明文、壞掉的 Base64 都回讀不出來');}

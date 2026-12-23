@@ -640,7 +640,8 @@ function fnv1aHex(bytes) {
 }
 
 function xorWithPin(bytes, pin) {
-  const k = utf8Bytes(String(pin));
+  const k = utf8Bytes(String(pin || ''));
+  if (k.length === 0) throw new Error('沒有家庭通行碼，無法處理健康資料');  // 防呆：空碼 XOR 等於沒編碼
   return bytes.map((b, i) => b ^ k[i % k.length]);
 }
 

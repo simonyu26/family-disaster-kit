@@ -1258,7 +1258,9 @@
         const payload = { action: 'addItem', category: cat, itemName: name, requiredChars: targets };
 
 
-        if (!navigator.onLine) {
+        // 本機模式（沒設雲端）不論有沒有網路都存在這支手機，和離線一樣進補傳佇列；之後設定雲端、按同步就會送出（工項 66）
+        const localOnly = !getGasUrl();
+        if (localOnly || !navigator.onLine) {
           const statusObj = {};
           globalData.characters.forEach(c => {
             statusObj[c] = { state: targets.includes(c) ? 'missing' : 'na', exp: '', qty: '', note: '' };
@@ -1267,7 +1269,8 @@
           localStorage.setItem(STORAGE_KEYS.DATA, JSON.stringify(globalData));
           enqueueAction(payload);
           renderParty(); renderInventory();
-          showToast('🟠 已離線新增，連線後將同步', 'warn');
+          if (localOnly) showToast('✅ 已新增物資：' + name + '（存在這支手機）', 'success');
+          else showToast('🟠 已離線新增，連線後將同步', 'warn');
           return;
         }
         try {

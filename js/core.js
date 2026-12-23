@@ -140,7 +140,7 @@
 
 
     // 版本號（② #29）：升版改 APP_VERSION，畫面標籤、網頁標題與 Service Worker 快取名稱都從這裡來；index.html 裡 css、js 網址的 ?v= 也要改成同一個版號（v3.0 拆檔，CI 會檢查兩邊一致）
-    const APP_VERSION = 'v3.0.10';
+    const APP_VERSION = 'v3.0.11';
 
 
     function renderAvatarHTML(val, isBuddy = false) {
@@ -180,6 +180,10 @@
     // 範本家庭以前預填「O型、無特殊過敏」，醫療卡、QR、列印會當成真的：剛好是這組值時加一行提醒（災防顧問 12/23 定稿，D-01）
     const TEMPLATE_HEALTH_NOTE = '這是範本的示範資料，不是你家人的真實資料。';
     function isTemplateHealth(m) { return !!m && m.blood === 'O型' && m.medical === '無特殊過敏'; }
+
+
+    // 查 AED 時座標只送到小數 3 位（約 100 公尺），距離在手機上用真實位置算（工項 78，S-04 過渡做法）
+    function roundCoord(v) { return Math.round(Number(v) * 1000) / 1000; }
 
 
     function maskText(str) {

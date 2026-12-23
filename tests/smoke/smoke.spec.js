@@ -283,6 +283,58 @@ test.describe('應變文字（工項 77）', () => {
   });
 });
 
+// 工項 78：AED 清單沒有定位時不顯示錯的距離、不用寫死的座標；查不到時保留舊資料
+test.describe('AED 參考點（工項 78）', () => {
+  const AEDS = [{ name: '虛構里民活動中心', place: '一樓大廳', addr: '', lat: 22.6300, lng: 120.3000 }, { name: '虛構國小', place: '警衛室', addr: '', lat: 22.6310, lng: 120.3010 }];
+  const LOC = { id: 'l1', name: '虛構公園', type: '🏠 Plan A 第一集合點（住家周邊）', lat: 22.6305, lng: 120.3005, note: '' };
+  test('沒有定位、有集合點：說明是哪裡附近，不顯示距離；定位後重算', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html', { geo: false });
+    await page.evaluate(({ aeds, loc }) => { userPos = null; aedsData = aeds; locationsData = [loc]; renderSosInlineAeds(); }, { aeds: AEDS, loc: LOC });
+    const box = page.locator('#sos-inline-aed-box');
+    await expect(box).toContainText('還沒取得位置。下面是「虛構公園」附近的 AED');
+    expect(await box.innerText()).not.toMatch(/\d+\s*(m|公尺)/);
+    await page.evaluate(() => setUserPos({ coords: { latitude: 22.6301, longitude: 120.3001, accuracy: 10 }, timestamp: Date.now() }));
+    await expect(box).not.toContainText('還沒取得位置');
+    expect(await box.innerText()).toMatch(/\d+m/);
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('沒有定位也沒有地點：按更新不查詢、不覆蓋已存的 AED', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html', { geo: false });
+    const asked = [];
+    page.context().on('request', r => { if (/overpass|script\.google/.test(r.url())) asked.push(r.url()); }); // 含 Service Worker 發出的請求
+    await page.evaluate(aeds => { userPos = null; locationsData = []; aedsData = aeds; localStorage.setItem('camp_aeds_cache_v20', JSON.stringify(aeds)); }, AEDS);
+    await page.evaluate(() => loadNearbyAeds(true));
+    expect(asked).toEqual([]);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('camp_aeds_cache_v20')).length)).toBe(2);
+    const text = await page.locator('#sos-inline-aed-box').innerText();
+    expect(text).toContain('無法排出最近的 AED');
+    expect(text).not.toMatch(/\d+\s*(m|公尺)/);
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('查 AED 時座標只送到小數 3 位', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html', { geo: false });
+    const asked = [];
+    // 這個網域會經過 Service Worker，用 context.route 才攔得到
+    await page.context().route(u => /overpass-api\.de/.test(u.toString()), r => { asked.push(decodeURIComponent(r.request().url())); return r.fulfill({ status: 200, contentType: 'application/json', body: '{"elements":[]}' }); });
+    await page.evaluate(() => { userPos = { lat: 22.6301234, lng: 120.3009876, acc: 10, ts: Date.now(), time: '' }; return loadNearbyAeds(false); });
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked[0]).toContain('22.63,120.301');
+    expect(asked[0]).not.toContain('22.6301234');
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('離線包下載失敗：保留舊的 AED，不說已完成', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html', { geo: false });
+    page.on('dialog', d => d.accept());
+    await page.evaluate(({ aeds, loc }) => { locationsData = [loc]; aedsByLocCache = { l1: aeds }; localStorage.setItem('camp_aeds_by_loc_v22', JSON.stringify(aedsByLocCache)); }, { aeds: AEDS, loc: LOC });
+    await page.evaluate(() => downloadAllLocationsOfflinePack());
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('camp_aeds_by_loc_v22')).l1.length)).toBe(2);
+    const prog = await page.locator('#tile-progress').innerText();
+    expect(prog).toContain('沒下載到');
+    expect(prog).not.toContain('已完成');
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+});
+
 test('緊急模式：四大卡、報案、求救簡訊、止血帶、閃光、醫療卡、平安 QR、長按結束都能用', async ({ page }) => {
   const errors = await open(page, site.url + '/index.html');
   await checkEmergencyUsable(page);

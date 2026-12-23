@@ -71,20 +71,23 @@
     }
 
 
+    // 回傳 AED 陣列；兩個來源都查不到（斷線、被擋、逾時）回 null，呼叫的地方就保留舊的快取（工項 78）
     async function fetchAedsForCoord(lat, lng) {
+      lat = roundCoord(lat); lng = roundCoord(lng);
+      let reached = false;
       const url = getGasUrl();
       if (url) {
         try {
           const res = await fetchGasWithTimeout(`${url}?action=getAeds&lat=${lat}&lng=${lng}&_t=${Date.now()}`); // 逾時就改查 OSM（D-06）
           const json = await res.json();
-          if (json.ok && Array.isArray(json.aeds) && json.aeds.length > 0) return json.aeds;
+          if (json.ok && Array.isArray(json.aeds)) { reached = true; if (json.aeds.length > 0) return json.aeds; }
         } catch (e) {}
       }
       try {
         const query = `[out:json][timeout:10];node["emergency"="defibrillator"](around:2000,${lat},${lng});out body 20;`;
         const res = await fetch('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(query));
         const data = await res.json();
-        if (data.elements && data.elements.length > 0) {
+        if (Array.isArray(data.elements)) {
           return data.elements.map(el => ({
             name: (el.tags && (el.tags['defibrillator:location'] || el.tags.name || el.tags.operator)) || '公共 AED 點位',
             place: (el.tags && (el.tags['defibrillator:location'] || el.tags.description)) || 'OpenStreetMap 登錄點',
@@ -93,15 +96,16 @@
           }));
         }
       } catch (e) {}
-      return [];
+      return reached ? [] : null;
     }
 
 
     async function downloadAllLocationsOfflinePack() {
       if (!navigator.onLine) { showToast('🟠 預載離線包需要網路連線', 'warn'); return; }
+      if (!(locationsData && locationsData.length > 0) && !mapInstance) { showToast('🟠 請先釘選集合點，或打開地圖移到要下載的地方', 'warn'); return; }
       const targets = (locationsData && locationsData.length > 0)
         ? locationsData
-        : [{ id: 'current', name: '目前地圖中心', lat: mapInstance ? mapInstance.getCenter().lat : 25.0330, lng: mapInstance ? mapInstance.getCenter().lng : 121.5430 }];
+        : [{ id: 'current', name: '目前地圖中心', lat: mapInstance.getCenter().lat, lng: mapInstance.getCenter().lng }];
 
 
       const urlSet = new Set();
@@ -124,20 +128,22 @@
       const btn = document.getElementById('btn-download-all-pack'), progEl = document.getElementById('tile-progress');
       btn.disabled = true; progEl.style.display = 'block';
       const cache = await caches.open('disaster-map-tiles-v1');
-      let done = 0;
+      let done = 0, tileFail = 0; // 失敗的張數要算出來，不可說成已完成（工項 78，D-01）
       for (let i = 0; i < urls.length; i += 6) {
         await Promise.all(urls.slice(i, i + 6).map(async (u) => {
-          try { if (!(await cache.match(u))) { const res = await fetch(u); if (res.ok) await cache.put(u, res); } } catch (e) {}
+          try { if (!(await cache.match(u))) { const res = await fetch(u); if (res.ok) await cache.put(u, res); else tileFail++; } } catch (e) { tileFail++; }
           done++;
         }));
         progEl.innerText = `📥 預載全點位圖磚中：${done} / ${urls.length} 張 (${Math.round((done / urls.length) * 100)}%)`;
       }
 
 
+      let aedFail = 0;
       for (let i = 0; i < targets.length; i++) {
         const t = targets[i];
         progEl.innerText = `❤️ 預載【${t.name}】周邊 AED（${i + 1}/${targets.length}）...`;
         const aeds = await fetchAedsForCoord(t.lat, t.lng);
+        if (aeds === null) { aedFail++; continue; } // 查不到就保留舊的 AED，不清空
         if (t.id === 'current') {
           aedsData = aeds;
           localStorage.setItem('camp_aeds_cache_v20', JSON.stringify(aedsData));
@@ -147,11 +153,17 @@
       }
       localStorage.setItem('camp_aeds_by_loc_v22', JSON.stringify(aedsByLocCache));
       btn.disabled = false;
-      progEl.innerText = `✅ 已完成 ${targets.length} 個避難點之離線地圖與 AED 預載！`;
       populateAedLocationSelect();
       renderSosInlineAeds(); renderAedLocations(); // 緊急頁清單先畫，地圖程式庫沒載入也看得到
       updateTileCacheCount();
-      showToast('✅ 全點位離線地圖與周邊 AED 已安裝完成！', 'success');
+      if (tileFail || aedFail) {
+        const msg = `⚠️ 有 ${tileFail} 張地圖、${aedFail} 個地點的 AED 沒下載到，請在網路穩定時再按一次。`;
+        progEl.innerText = msg;
+        showToast(msg, 'warn', { sticky: true });
+      } else {
+        progEl.innerText = `✅ 已完成 ${targets.length} 個避難點之離線地圖與 AED 預載！`;
+        showToast('✅ 全點位離線地圖與周邊 AED 已安裝完成！', 'success');
+      }
     }
 
 

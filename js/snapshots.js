@@ -201,7 +201,12 @@
         document.getElementById('member-blood-input').value = vis.blood || '';
         document.getElementById('member-medical-input').value = vis.medical || '';
         document.getElementById('member-rally-input').value = vis.rallyNote || '';
+        // 讀不出來的欄位留空讓人重填，並說明原因（工項 80，災防顧問用語）
+        const unreadEl = document.getElementById('member-health-unreadable');
+        if (unreadEl) { unreadEl.hidden = !(vis.bloodUnreadable || vis.medicalUnreadable || vis.rallyNoteUnreadable); unreadEl.textContent = HEALTH_UNREADABLE_LONG; }
       } else {
+        const unreadEl = document.getElementById('member-health-unreadable');
+        if (unreadEl) unreadEl.hidden = true;
         document.getElementById('member-avatar-input').value = '🧑';
         document.getElementById('member-buddy-input').value = '🐾';
         document.getElementById('member-type-input').value = 'main';
@@ -240,23 +245,25 @@
       closeModal('member-modal');
 
 
-      // 永遠先儲存於本機健康快取
-      if (oldName && oldName !== newName) delete localHealthMap[oldName];
+      // 永遠先儲存於本機健康快取；改名時舊名字的資料等雲端改名成功才刪（工項 80，失敗時醫療卡不會變空白）
+      const renamed = oldName && oldName !== newName;
       localHealthMap[newName] = { blood, medical, rallyNote };
+      if (renamed) localHealthMap[oldName] = { blood, medical, rallyNote };
       localStorage.setItem(STORAGE_KEYS.LOCAL_HEALTH, JSON.stringify(localHealthMap));
 
 
       // 使用者勾選同步健康資料時，才把編碼後的內容送往試算表（編碼不是加密，見 encryptField 註解）
+      // 沒勾同步時完全不帶這些欄位：後端沒帶就不動，不會把家人存在雲端的資料清空（工項 80，工程顧問）。
+      // 緊急聯絡欄這個畫面沒有，也一律不帶。
       const syncHealth = isHealthSyncEnabled();
-      const cloudBlood = syncHealth ? encryptField(blood) : '';
-      const cloudMed = syncHealth ? encryptField(medical) : '';
-      const cloudRally = syncHealth ? encryptField(rallyNote) : '';
+      const healthFields = syncHealth ? { blood: encryptField(blood), medical: encryptField(medical), rallyNote: encryptField(rallyNote) } : {};
 
 
       try {
         if (oldName) {
           showToast('📡 正在更新成員資料...');
-          const res = await postToGas({ action: 'updateMember', oldName, newName, avatar, buddy, blood: cloudBlood, medical: cloudMed, iceContact: '', rallyNote: cloudRally, memberType, mobility, firstAidSkill, place });
+          const res = await postToGas({ action: 'updateMember', oldName, newName, avatar, buddy, ...healthFields, memberType, mobility, firstAidSkill, place });
+          if (renamed) { delete localHealthMap[oldName]; localStorage.setItem(STORAGE_KEYS.LOCAL_HEALTH, JSON.stringify(localHealthMap)); }
           if (res.inventory) globalData = res.inventory;
           membersMap = res.members || membersMap;
           if (myChar === oldName) { myChar = newName; localStorage.setItem(STORAGE_KEYS.MY_CHAR, myChar); }
@@ -267,7 +274,7 @@
           showToast((syncHealth ? '✅ 已更新成員資料（健康資料已同步到試算表）' : '✅ 已更新成員資料（健康資料只存在這支手機）') + placeNote, 'success');
         } else {
           showToast('📡 正在新增成員與試算表欄位...');
-          const res = await postToGas({ action: 'addMember', name: newName, avatar, buddy, defaultState, blood: cloudBlood, medical: cloudMed, iceContact: '', rallyNote: cloudRally, memberType, mobility, firstAidSkill, place });
+          const res = await postToGas({ action: 'addMember', name: newName, avatar, buddy, defaultState, ...healthFields, memberType, mobility, firstAidSkill, place });
           if (res.inventory) globalData = res.inventory; // 重送命中時可能沒附資料，改由背景同步補上
           membersMap = res.members || membersMap;
           localStorage.setItem(STORAGE_KEYS.DATA, JSON.stringify(globalData));

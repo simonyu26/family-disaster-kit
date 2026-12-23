@@ -613,9 +613,10 @@
       const tplNote = mainChars.some(n => isTemplateHealth(getMemberVisual(n))) ? `<div class="tpl-health-note">⚠️ ${TEMPLATE_HEALTH_NOTE}</div>` : '';
       box.innerHTML = tplNote + mainChars.map(name => {
         const m = getMemberVisual(name);
-        const bloodShow = m.blood ? escapeHtml(maskText(m.blood)) : '';
-        const medShow = m.medical ? escapeHtml(maskText(m.medical)) : '<span style="color:var(--text-muted);">未填寫</span>';
-        const noteShow = m.rallyNote ? escapeHtml(maskText(m.rallyNote)) : '<span style="color:var(--text-muted);">未填寫</span>';
+        // 讀不出來時明說不代表沒有過敏；沒填寫「過敏未填」，不用灰色（工項 80，災防顧問）
+        const bloodShow = m.bloodUnreadable ? HEALTH_UNREADABLE_BLOOD : (m.blood ? escapeHtml(maskText(m.blood)) : '');
+        const medShow = m.medicalUnreadable ? `<span class="health-unreadable">${escapeHtml(HEALTH_UNREADABLE_MED)}</span>` : (m.medical ? escapeHtml(maskText(m.medical)) : '過敏未填');
+        const noteShow = m.rallyNoteUnreadable ? '<span class="health-unreadable">⚠️ 讀不出來</span>' : (m.rallyNote ? escapeHtml(maskText(m.rallyNote)) : '<span style="color:var(--text-muted);">未填寫</span>');
         return `
           <div class="id-card">
             <div class="id-card-header">
@@ -859,7 +860,7 @@
       const mainChars = (globalData && globalData.characters) ? globalData.characters.filter(n => getMemberVisual(n).memberType !== 'pack') : [];
       const members = mainChars.map(n => {
         const m = getMemberVisual(n);
-        return { name: n, blood: m.blood || '血型未填', medical: m.medical || '過敏未填' }; // 沒填不等於沒有過敏（D-01，災防顧問）
+        return { name: n, blood: m.bloodUnreadable ? HEALTH_UNREADABLE_BLOOD : (m.blood || '血型未填'), medical: m.medicalUnreadable ? HEALTH_UNREADABLE_MED : (m.medical || '過敏未填') }; // 沒填不等於沒有過敏（D-01，災防顧問）
       });
       const contacts = (contactsData || []).slice(0, 3).map(c => `${c.name}(${c.relation}):${c.phone}`);
       const rally = (locationsData || []).slice(0, 2).map(l => `${locTypeLabel(l.type)}:${l.name}`);

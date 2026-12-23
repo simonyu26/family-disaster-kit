@@ -48,8 +48,10 @@
     .status-badge.offline { color: #B85414; }
     .sync-pill {
       background: var(--accent); color: #FFF; padding: 2px 8px; border-radius: 12px;
-      font-weight: bold; cursor: pointer; font-size: 0.75rem;
+      font-weight: bold; cursor: pointer; font-size: 0.75rem; position: relative;
     }
+    /* 工項 62：膠囊外觀不變，隱形點擊熱區撐到 48px 高（A-09，做法同 .help-q-btn） */
+    .sync-pill::after { content: ''; position: absolute; left: -4px; right: -4px; top: 50%; height: 48px; transform: translateY(-50%); }
     .global-alert-ticker {
       display: none; background: #FDF4F2; border: 2px solid var(--danger); color: var(--text);
       border-radius: 12px; padding: 9px 12px; font-size: 0.82rem;

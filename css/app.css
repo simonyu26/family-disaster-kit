@@ -614,6 +614,21 @@
     @keyframes pulseBorder { 0%,100% { box-shadow: 0 0 0 0 rgba(200,75,49,0.5); } 50% { box-shadow: 0 0 0 6px rgba(200,75,49,0); } }
     .decision-result { margin-top: 8px; padding: 10px; border-radius: 10px; background: #EDF6F2; border-left: 4px solid #2A9D8F; font-size: 0.84rem; line-height: 1.55; }
     .decision-result.warn { background: #FFF1F0; border-left-color: #C84B31; }
+    /* 工項 77：還沒查周邊風險時不用綠色（D-01）；出處與審閱日期用灰色小字（D-03） */
+    .decision-result.neutral { background: var(--card-bg); border-left-color: var(--border); }
+    .decision-result .dec-rain { margin-top: 4px; }
+    .dec-hint { font-size: 0.75rem; color: var(--text-muted); margin-top: 4px; line-height: 1.5; }
+    .src-note { font-size: 0.75rem; color: var(--text-muted); margin-top: 6px; line-height: 1.5; }
+    .src-note[hidden] { display: none; }
+    body.emergency-mode .src-note { font-size: 16px; color: var(--em-text); }
+    .fa-step-gap { margin-top: 4px; }
+    .shelter-link { text-decoration: none; text-align: center; }
+    .shelter-check-notice { margin: 0 0 8px; padding: 10px 12px; border: 1px solid var(--warning); border-radius: 10px; background: var(--card-bg); color: var(--text); font-size: 0.82rem; line-height: 1.55; }
+    .shelter-check-notice[hidden] { display: none; }
+    .shelter-check-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .shelter-check-actions .btn { min-height: 48px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+    .tpl-health-note { margin-bottom: 8px; padding: 8px 10px; border: 1px solid var(--warning); border-radius: 8px; font-weight: 700; color: var(--text); }
+    body.emergency-mode .tpl-health-note { font-size: 16px; color: var(--em-text); border-color: var(--em-amber); }
     body.emergency-mode .sustain-card, body.emergency-mode .decision-result { background: #161616 !important; color: #fff !important; border-color: #FFD60A !important; }
 
 
@@ -1248,7 +1263,7 @@
     .ml-vbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
     .ml-vbtns .btn { min-height: 48px; font-size: 0.9375rem; }
 
-    /* ===== 預設字級 115%（Simon 11/24：「先改字形大小，版面再下一步討論」） =====
+    /* ===== 預設字級 115%（擁有者 11/24：「先改字形大小，版面再下一步討論」） =====
        平時模式在 html 加 .fs-up，rem 一起放大；緊急模式（body.emergency-mode、.em-*、.sos-*）維持 px、固定 100%（工程顧問） */
     html.fs-up { font-size: 115%; }
     @media print { html.fs-up { font-size: 100%; } } /* 列印維持原大小，計畫書與避難卡頁數不變 */

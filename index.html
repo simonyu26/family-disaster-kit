@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="utf-8">
-  <script>/* 預設字級 115%（Simon 11/24）：平時模式才放大，緊急模式第一個畫面就維持 100%，不跳動（D-05） */try{if(localStorage.getItem('camp_emergency_mode')!=='1')document.documentElement.classList.add('fs-up');}catch(e){document.documentElement.classList.add('fs-up');}</script>
+  <script>/* 預設字級 115%（擁有者 11/24）：平時模式才放大，緊急模式第一個畫面就維持 100%，不跳動（D-05） */try{if(localStorage.getItem('camp_emergency_mode')!=='1')document.documentElement.classList.add('fs-up');}catch(e){document.documentElement.classList.add('fs-up');}</script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#52796F">
   <title>🏕️ 森林露營小隊・防災生存整備系統</title>
@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="manifest" href="./manifest.json">
   <link rel="stylesheet" href="./vendor/leaflet-1.9.4/leaflet.css" />
-  <link rel="stylesheet" href="./css/app.css?v=v3.0.9">
+  <link rel="stylesheet" href="./css/app.css?v=v3.0.10">
 
 
 
@@ -177,6 +177,14 @@
         <span>📌 避難處所與集合點（點擊規劃步行路線）</span>
         <span id="tile-cache-count" style="font-size:0.75rem; color:var(--text-muted);">計算快取中...</span>
       </div>
+      <!-- 舊版「附近防空／避難設施」查到的是遮雨小建物：有存過地點的手機提醒一次（災防顧問） -->
+      <div id="shelter-check-notice" class="shelter-check-notice" hidden>
+        <div>⚠️ 舊版「附近防空／避難設施」查到的是地圖上的遮雨小建物（例如公車亭、涼亭），不一定是官方避難處所。如果你用它存過集合點，請到警政署防空避難專區核對，不是的話請刪除或改名。</div>
+        <div class="shelter-check-actions">
+          <a class="btn btn-primary" href="https://adr.npa.gov.tw/" target="_blank" rel="noopener">查官方防空避難處所</a>
+          <button type="button" class="btn" onclick="dismissShelterCheckNotice()">知道了</button>
+        </div>
+      </div>
       <div id="locations-list"></div>
       <div style="margin-top:14px; font-weight:800; color:var(--danger); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
         <span>❤️ 周邊 AED 自動體外心臟電擊去顫器</span>
@@ -201,9 +209,10 @@
           <button class="map-btn secondary" onclick="openAddLocationModal()">➕ 手動輸入點位</button>
           <button class="map-btn outline" id="btn-download-all-pack" onclick="downloadAllLocationsOfflinePack()">📦 一鍵預載全點位離線包</button>
           <button class="map-btn outline" id="btn-download-tiles" onclick="downloadAreaTiles()">🧭 只載目前畫面圖磚</button>
-          <button class="map-btn outline" style="border-color:#2A6F97; color:#2A6F97;" onclick="loadNearbyShelters()">⛺ 附近防空／避難設施</button>
+          <a href="https://adr.npa.gov.tw/" target="_blank" rel="noopener" class="map-btn outline shelter-link">🛡️ 查官方防空避難處所（警政署）</a>
           <a href="https://dmap.ncdr.nat.gov.tw/" target="_blank" class="map-btn outline" style="text-decoration:none; border-color:#2D6A4F; color:#2D6A4F; text-align:center;">🚨 NCDR 災害潛勢圖</a>
         </div>
+        <div class="src-note">颱風、地震的避難收容處所，請用消防署「消防防災e點通」App 查。有網路時先截圖存下住家、公司附近的處所，斷網時也看得到。</div>
       </div>
       <div id="pin-drop-banner" style="display:none; margin-top:6px; padding:8px 10px; background:#FFF1F0; border:1px solid #C84B31; border-radius:8px; font-size:0.82rem; justify-content:space-between; align-items:center; gap:8px;">
         <span id="pin-drop-text">📌 圖釘模式已開啟：請點擊地圖任意位置放置可拖曳圖釘</span>
@@ -483,9 +492,14 @@
 
 
           <div id="fa-pane-choke" class="fa-step-box" style="display:none;">
-            <div><strong>1. 成人哈姆立克</strong>：站背後弓箭步，拳眼置於<strong>肚臍上方兩指處</strong>，快速向內向上連續推壓。</div>
-            <div style="margin-top:4px;"><strong>2. 1歲以下嬰兒</strong>：頭低腳高<strong>拍背 5 次 ＋ 兩指壓胸 5 次</strong>反覆交替。</div>
+            <div><strong>1. 還能咳嗽、說話</strong>：鼓勵他用力咳，先不要拍背或推壓。</div>
+            <div class="fa-step-gap"><strong>2. 不能說話、不能咳嗽</strong>：請旁人打 119。</div>
+            <div class="fa-step-gap"><strong>3. 成人與 1 歲以上兒童</strong>：讓他身體前傾，用掌根在兩邊肩胛骨中間用力<strong>拍背 5 次</strong>。還沒吐出來，就站到他背後，一手握拳放在<strong>肚臍稍上方</strong>的肚子中間，另一手包住拳頭，往後上方快速<strong>推壓 5 次</strong>。拍背 5 次、推壓 5 次交替，直到吐出來。孕婦或身材較胖的人，推壓改成壓胸。</div>
+            <div class="fa-step-gap"><strong>4. 1 歲以下嬰兒（不可壓肚子）</strong>：讓嬰兒臉朝下、頭稍低，用掌根<strong>拍背 5 次</strong>；再翻成臉朝上，用<strong>單手掌根壓胸 5 次</strong>，位置和嬰兒 CPR 一樣。交替做，直到吐出來。</div>
+            <div class="fa-step-gap"><strong>5. 失去意識</strong>：讓他平躺在硬的地面上，立刻開始 CPR，請人拿 AED。</div>
           </div>
+          <!-- 出處放在步驟外面：語音朗讀只讀步驟（工程顧問） -->
+          <div id="fa-src-choke" class="src-note" hidden>出處：臺北市政府消防局〈異物哽塞急救處置〉（2026-11-10 更新）；內政部消防署 2026-03-16 公布的新版急救指引；美國心臟協會 2025 年指引。審閱日期：2026-12-23。</div>
         </div>
       </div>
 
@@ -594,12 +608,16 @@
             <div class="form-group" style="margin-bottom:4px;">
               <label class="form-label">周邊水災／坡地風險</label>
               <select id="dec-hazard" class="form-input" onchange="saveDecisionProfile()">
-                <option value="safe">低風險區域</option>
-                <option value="flood">低窪淹水／土石流潛勢區</option>
+                <option value="unknown">還沒查</option>
+                <option value="none">查過了，不在淹水或土石流潛勢區</option>
+                <option value="flood">淹水潛勢區（低窪地區）</option>
+                <option value="debris">土石流潛勢溪流或山坡地附近</option>
               </select>
+              <div class="dec-hint">不知道的話，先用上方的「NCDR 災害潛勢地圖」查住家地址。</div>
             </div>
           </div>
           <div id="decision-result-box" class="decision-result"></div>
+          <div class="src-note">豪雨／颱風部分出處：農業部農村發展及水土保持署〈防災 Q&amp;A〉（土石流警戒與撤離）；內政部 2025-10-01 新聞稿（垂直避難的條件）。審閱日期：2026-12-23。</div>
         </div>
       </div>
 
@@ -1089,7 +1107,7 @@
           <label class="form-label">背包規格用途（連動可持續天數組合）</label>
           <select id="member-type-input" class="form-input">
             <option value="main">🎒 標準移動包（主要隊員・列防災卡）</option>
-            <option value="light">⚡ 輕量隨身包（如 Simon+・立即移動不加負載）</option>
+            <option value="light">⚡ 輕量隨身包（如 爸爸+・立即移動不加負載）</option>
             <option value="base">🏠 家庭基地儲備（如 家庭儲備・在宅留守）</option>
           </select>
         </div>
@@ -1433,14 +1451,14 @@
 
   <script src="./vendor/leaflet-1.9.4/leaflet.js"></script>
   <script src="./vendor/qrcode-generator-1.4.4/qrcode.js"></script>
-  <script src="./js/core.js?v=v3.0.9"></script>
-  <script src="./js/emergency.js?v=v3.0.9"></script>
-  <script src="./js/app.js?v=v3.0.9"></script>
-  <script src="./js/snapshots.js?v=v3.0.9"></script>
-  <script src="./js/map.js?v=v3.0.9"></script>
-  <script src="./js/alerts.js?v=v3.0.9"></script>
-  <script src="./js/plan.js?v=v3.0.9"></script>
-  <script src="./js/extras.js?v=v3.0.9"></script>
-  <script src="./js/ui.js?v=v3.0.9"></script>
+  <script src="./js/core.js?v=v3.0.10"></script>
+  <script src="./js/emergency.js?v=v3.0.10"></script>
+  <script src="./js/app.js?v=v3.0.10"></script>
+  <script src="./js/snapshots.js?v=v3.0.10"></script>
+  <script src="./js/map.js?v=v3.0.10"></script>
+  <script src="./js/alerts.js?v=v3.0.10"></script>
+  <script src="./js/plan.js?v=v3.0.10"></script>
+  <script src="./js/extras.js?v=v3.0.10"></script>
+  <script src="./js/ui.js?v=v3.0.10"></script>
 </body>
 </html>

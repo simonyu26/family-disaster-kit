@@ -140,7 +140,7 @@
 
 
     // 版本號（② #29）：升版改 APP_VERSION，畫面標籤、網頁標題與 Service Worker 快取名稱都從這裡來；index.html 裡 css、js 網址的 ?v= 也要改成同一個版號（v3.0 拆檔，CI 會檢查兩邊一致）
-    const APP_VERSION = 'v3.0.9';
+    const APP_VERSION = 'v3.0.10';
 
 
     function renderAvatarHTML(val, isBuddy = false) {
@@ -175,6 +175,11 @@
         rallyNote: localH.rallyNote || decryptField(raw.rallyNote) || ''
       };
     }
+
+
+    // 範本家庭以前預填「O型、無特殊過敏」，醫療卡、QR、列印會當成真的：剛好是這組值時加一行提醒（災防顧問 12/23 定稿，D-01）
+    const TEMPLATE_HEALTH_NOTE = '這是範本的示範資料，不是你家人的真實資料。';
+    function isTemplateHealth(m) { return !!m && m.blood === 'O型' && m.medical === '無特殊過敏'; }
 
 
     function maskText(str) {

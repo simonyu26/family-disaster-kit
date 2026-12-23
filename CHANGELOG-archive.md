@@ -4,7 +4,7 @@
 
 ## [v2.9.9] - 2026-11-19（畫面上的版本號改成實際版本，版本號只寫一處 — 已上線：2026-11-20 12:09 合併，GitHub Pages 12:10 部署，main a87cf3d）
 
-* **版本號對不上（進度表 ② #29，Simon 回報）**：右上角版本膠囊與網頁標題從 v2.8 起沒有跟著升版，一直顯示「v2.8」。現在版本號只寫在 `index.html` 的 `APP_VERSION` 一處，開頁時寫進版本膠囊與網頁標題（用 `textContent`）。
+* **版本號對不上（進度表 ② #29，擁有者 回報）**：右上角版本膠囊與網頁標題從 v2.8 起沒有跟著升版，一直顯示「v2.8」。現在版本號只寫在 `index.html` 的 `APP_VERSION` 一處，開頁時寫進版本膠囊與網頁標題（用 `textContent`）。
 * **升版只改 `index.html` 的 `APP_VERSION`**：註冊 Service Worker 改為 `sw.js?v=版本`，`sw.js` 從網址讀版本當快取名稱（只接受 `v` 開頭的英數字，否則用 `dev`），不再寫死。往後 `sw.js` 只有邏輯要改時才動；E-11 核對改看 `APP_VERSION`（工程顧問）。
 * **預先快取繞過 HTTP 快取**：新版 Service Worker 安裝時，同網站的檔案用 `cache: 'reload'` 重新抓，避免 GitHub Pages 約 10 分鐘的快取讓新 SW 裝進舊的 `index.html`，造成新舊版來回切換（工程顧問）。
 * **Service Worker 快取名稱**：`disaster-app-v2.9.9`（由 `APP_VERSION` 帶入）。

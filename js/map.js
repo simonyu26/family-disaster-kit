@@ -131,9 +131,9 @@
             .addTo(aedLayer)
             .bindPopup(buildPopupEl([{ tag: 'b', text: `❤️ ${aed.name}` }, { text: aed.place || '' }, { tag: 'small', text: aed.addr || '' }]));
         }
-        const refPos = srcLoc ? { lat: srcLoc.lat, lng: srcLoc.lng } : (userPos || (mapInstance ? mapInstance.getCenter() : { lat: 25.0330, lng: 121.5430 }));
-        const d = Math.round(calcDistanceMeters(refPos.lat, refPos.lng, aed.lat, aed.lng));
-        const bearing = calcBearingText(refPos.lat, refPos.lng, aed.lat, aed.lng);
+        // 參考點：選了某個地點就用那個地點；選「目前位置」但還沒定位，就不顯示距離（工項 78，不再用寫死的座標）
+        const refPos = srcLoc ? { lat: srcLoc.lat, lng: srcLoc.lng } : userPos;
+        const distText = refPos ? `${calcBearingText(refPos.lat, refPos.lng, aed.lat, aed.lng)}<br>${Math.round(calcDistanceMeters(refPos.lat, refPos.lng, aed.lat, aed.lng))} 公尺` : '未定位';
         return `
           <div class="loc-card" style="border-color:#F7E3DC;">
             <div style="flex:1; cursor:pointer;" data-act="focus-loc" data-lat="${Number(aed.lat)}" data-lng="${Number(aed.lng)}">
@@ -141,7 +141,7 @@
               <div style="font-size:0.76rem; color:var(--text); margin-top:2px;">放置點：${escapeHtml(aed.place || '詳見現場標示')}</div>
               <div style="font-size:0.72rem; color:var(--text-muted);">${escapeHtml(aed.addr || '')}</div>
             </div>
-            <div class="loc-dist">${bearing}<br>${d} 公尺</div>
+            <div class="loc-dist">${distText}</div>
             <button class="btn btn-danger" style="padding:5px 8px; font-size:0.75rem;" data-act="route" data-lat="${Number(aed.lat)}" data-lng="${Number(aed.lng)}" data-name="${escapeHtml(aed.name)}">🚶 路線</button>
           </div>
         `;
@@ -155,8 +155,15 @@
         renderSosInlineAeds(); renderAedLocations(); // 緊急頁清單先畫，地圖程式庫沒載入也看得到
         return;
       }
-      const center = userPos || (mapInstance ? mapInstance.getCenter() : { lat: 25.0330, lng: 121.5430 });
-      if (manual) emNotify('正在找附近的 AED…');
+      // 沒有定位也沒有集合點：不查、不覆蓋已存的 AED（工項 78，D-01）
+      const ref = aedReference();
+      if (!ref) {
+        if (manual) emNotify(aedNoGpsText(null), 'warn');
+        renderSosInlineAeds(); renderAedLocations();
+        return;
+      }
+      const center = { lat: roundCoord(ref.lat), lng: roundCoord(ref.lng) };
+      if (manual) emNotify(ref.gps ? '正在找附近的 AED…' : `還沒取得位置，正在找「${ref.name}」附近的 AED…`);
 
 
       // 優先透過 GAS 代理查詢衛福部全國 AED 開放資料
@@ -201,6 +208,21 @@
     }
 
 
+    // 舊版 OSM「附近防空／避難設施」存下的地點沒有記來源：不逐筆加標籤，有存過地點就提醒一次（災防顧問）。
+    // 只有那個查詢會用這個預設名稱，所以這個名稱旁加「（請核對）」，只改顯示、不改資料。
+    const OSM_SHELTER_DEFAULT_NAME = '緊急避難設施';
+    const SHELTER_CHECK_NOTICE_KEY = 'camp_shelter_check_notice_done';
+    function updateShelterCheckNotice() {
+      const el = document.getElementById('shelter-check-notice');
+      if (!el) return;
+      el.hidden = !(locationsData && locationsData.length > 0) || localStorage.getItem(SHELTER_CHECK_NOTICE_KEY) === '1';
+    }
+    function dismissShelterCheckNotice() {
+      try { localStorage.setItem(SHELTER_CHECK_NOTICE_KEY, '1'); } catch (e) {}
+      updateShelterCheckNotice();
+    }
+
+
     function renderMapLocations() {
       populateAedLocationSelect();
       if (markersLayer) markersLayer.clearLayers();
@@ -210,6 +232,7 @@
         listEl.innerHTML = '<div style="text-align:center; padding:20px; color:var(--text-muted);">尚未建立任何避難點位</div>';
         return;
       }
+      updateShelterCheckNotice();
       locationsData.forEach(loc => {
         if (markersLayer) L.marker([loc.lat, loc.lng]).addTo(markersLayer).bindPopup(buildPopupEl([{ tag: 'b', text: `${locTypeLabel(loc.type)} ${loc.name}` }, { text: loc.note || '' }]));
         let distHTML = '<span style="color:var(--text-muted); font-size:0.75rem;">未定位</span>';
@@ -223,7 +246,7 @@
         card.className = 'loc-card';
         card.innerHTML = `
           <div style="flex:1; cursor:pointer;" data-act="focus-loc" data-lat="${Number(loc.lat)}" data-lng="${Number(loc.lng)}">
-            <div style="font-weight:800; font-size:0.95rem;">${escapeHtml(locTypeLabel(loc.type))} ${escapeHtml(loc.name)}</div>
+            <div style="font-weight:800; font-size:0.95rem;">${escapeHtml(locTypeLabel(loc.type))} ${escapeHtml(loc.name)}${loc.name === OSM_SHELTER_DEFAULT_NAME ? '（請核對）' : ''}</div>
             <div style="font-size:0.78rem; color:var(--text-muted); margin-top:2px;">${escapeHtml(loc.note || '無備註')}・(${Number(loc.lat).toFixed(4)}, ${Number(loc.lng).toFixed(4)})</div>
           </div>
           ${distHTML}
@@ -399,24 +422,49 @@
           for (let y = Math.min(y1, y2); y <= Math.max(y1, y2); y++) urls.push(`https://tile.openstreetmap.org/${z}/${x}/${y}.png`);
         }
       });
-      if (!confirm(`準備下載目前畫面周邊約 2 公里範圍的離線圖磚（共 ${urls.length} 張），是否繼續？`)) return;
+      const overLimit = (await tileCacheCount()) + urls.length > TILE_CACHE_MAX;
+      if (!confirm(`準備下載目前畫面周邊約 2 公里範圍的離線圖磚（共 ${urls.length} 張），是否繼續？` + (overLimit ? `\n\n⚠️ ${TILE_LIMIT_MSG}` : ''))) return;
 
 
       const btn = document.getElementById('btn-download-tiles'), progEl = document.getElementById('tile-progress');
       btn.disabled = true; progEl.style.display = 'block';
       const cache = await caches.open('disaster-map-tiles-v1');
-      let done = 0;
+      let done = 0, tileFail = 0;
       for (let i = 0; i < urls.length; i += 6) {
         await Promise.all(urls.slice(i, i + 6).map(async (u) => {
-          try { if (!(await cache.match(u))) { const res = await fetch(u); if (res.ok) await cache.put(u, res); } } catch (e) {}
+          try { if (!(await cache.match(u))) { const res = await fetch(u); if (res.ok) await cache.put(u, res); else tileFail++; } } catch (e) { tileFail++; }
           done++;
         }));
         progEl.innerText = `📥 下載離線地圖中：${done} / ${urls.length} 張 (${Math.round((done / urls.length) * 100)}%)`;
       }
       btn.disabled = false;
-      progEl.innerText = '✅ 已完成區域離線地圖快取！';
+      const trimmed = await trimTileCacheToMax();
       updateTileCacheCount();
-      showToast('✅ 離線地圖下載完成', 'success');
+      if (tileFail) {
+        const msg = `⚠️ 有 ${tileFail} 張地圖沒下載到，請在網路穩定時再按一次。` + (trimmed ? TILE_LIMIT_MSG : '');
+        progEl.innerText = msg;
+        showToast(msg, 'warn', { sticky: true });
+      } else {
+        progEl.innerText = '✅ 已完成區域離線地圖快取！' + (trimmed ? TILE_LIMIT_MSG : '');
+        showToast(trimmed ? '⚠️ ' + TILE_LIMIT_MSG : '✅ 離線地圖下載完成', trimmed ? 'warn' : 'success', trimmed ? { sticky: true } : undefined);
+      }
+    }
+
+
+    // 離線圖磚上限：和 sw.js 的 TILE_CACHE_MAX 同一個數字（工項 79，E-10）。超過就刪最早存的，下載前先說清楚，不默默刪（工程顧問）
+    const TILE_CACHE_MAX = 3000;
+    const TILE_LIMIT_MSG = '離線地圖已達上限，較早下載的地區會被刪掉。';
+    async function tileCacheCount() {
+      if (!('caches' in window)) return 0;
+      return (await (await caches.open('disaster-map-tiles-v1')).keys()).length;
+    }
+    async function trimTileCacheToMax() {
+      if (!('caches' in window)) return 0;
+      const cache = await caches.open('disaster-map-tiles-v1');
+      const keys = await cache.keys();
+      const extra = keys.length - TILE_CACHE_MAX;
+      if (extra > 0) await Promise.all(keys.slice(0, extra).map(k => cache.delete(k)));
+      return Math.max(0, extra);
     }
 
 

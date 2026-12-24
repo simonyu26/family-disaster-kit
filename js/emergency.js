@@ -247,6 +247,8 @@
       ['cpr', 'bleed', 'choke'].forEach(k => {
         const p = document.getElementById('fa-pane-' + k);
         if (p) p.style.display = (k === tab) ? 'block' : 'none';
+        const src = document.getElementById('fa-src-' + k); // 出處在步驟外面，朗讀不會唸到（工程顧問）
+        if (src) src.hidden = (k !== tab);
       });
       document.querySelectorAll('#fa-tab-chips .city-chip').forEach(el => {
         el.classList.toggle('active', el.getAttribute('data-fa') === tab);
@@ -311,6 +313,7 @@
 
     // 所有定位都經過這裡，一併記下取得時間與誤差，求救簡訊才寫得出「幾點定位、誤差多少」（工程顧問開工諮詢必改）
     function setUserPos(pos) {
+      const prev = userPos;
       let ts = Number(pos && pos.timestamp);
       if (ts > Date.now() + 60000) ts = Date.now(); // 少數手機回傳的時間比現在晚很多，改用手機時間（工程顧問）
       userPos = {
@@ -320,6 +323,11 @@
         ts: ts > 0 ? ts : null,
         time: new Date(ts > 0 ? ts : Date.now()).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
       };
+      // 第一次定到位，或移動超過 20 公尺：AED 清單用新位置重算距離（工項 78）
+      if (!prev || calcDistanceMeters(prev.lat, prev.lng, userPos.lat, userPos.lng) > 20) {
+        try { renderSosInlineAeds(); } catch (e) {}
+        callOptional('renderAedLocations');
+      }
       return userPos;
     }
 
@@ -465,27 +473,38 @@
     }
 
 
+    // AED 清單的參考點（工項 78，D-01）：有定位用定位；沒有就用第一個集合點（Plan A／B），但不顯示距離與方向；
+    // 兩者都沒有就不排序、不查詢。不再用寫死的座標。說明文字依災防顧問 2026-12-23 定稿。
+    function aedReference() {
+      if (userPos) return { lat: userPos.lat, lng: userPos.lng, gps: true };
+      const loc = (locationsData || []).find(l => /集合點/.test(String(l.type || '')) && isFinite(l.lat) && isFinite(l.lng));
+      return loc ? { lat: Number(loc.lat), lng: Number(loc.lng), gps: false, name: loc.name } : null;
+    }
+    function aedNoGpsText(ref) {
+      return ref ? `還沒取得位置。下面是「${ref.name}」附近的 AED；如果你不在那裡，請開啟定位再按更新。` : '還沒取得位置，無法排出最近的 AED。請開啟定位再按更新。';
+    }
+
+
     function renderSosInlineAeds() {
       const box = document.getElementById('sos-inline-aed-box');
       if (!box) return;
-      const refPos = userPos || (locationsData && locationsData[0] ? { lat: locationsData[0].lat, lng: locationsData[0].lng } : { lat: 25.0330, lng: 121.5430 });
+      const ref = aedReference();
       const pool = (aedsData && aedsData.length > 0) ? aedsData : Object.values(aedsByLocCache || {}).flat();
       if (!pool || pool.length === 0) {
         box.innerHTML = '<div style="color:var(--text-muted);">尚無快取之 AED 資料，請點右上角「🔁 更新」或平時先於地圖預載離線包。</div>';
         return;
       }
-      const sorted = pool.map(a => ({
-        ...a,
-        d: Math.round(calcDistanceMeters(refPos.lat, refPos.lng, a.lat, a.lng)),
-        brng: calcBearingText(refPos.lat, refPos.lng, a.lat, a.lng)
-      })).sort((x, y) => x.d - y.d).slice(0, 3);
+      const list = ref
+        ? pool.map(a => ({ ...a, d: Math.round(calcDistanceMeters(ref.lat, ref.lng, a.lat, a.lng)), brng: calcBearingText(ref.lat, ref.lng, a.lat, a.lng) })).sort((x, y) => x.d - y.d).slice(0, 3)
+        : pool.slice(0, 3);
+      const note = (ref && ref.gps) ? '' : `<div class="em-aed-nogps">${escapeHtml(aedNoGpsText(ref))}</div>`;
 
 
-      box.innerHTML = sorted.map((a, idx) => `
+      box.innerHTML = note + list.map((a, idx) => `
         <div class="em-aed-item">
           <div class="em-aed-name"><strong>${idx + 1}. ${escapeHtml(a.name)}</strong> <span class="em-aed-place">(${escapeHtml(a.place || '現場標示')})</span></div>
           <div class="em-aed-row2">
-            <span class="em-aed-dir">${escapeHtml(a.brng)} ${Number(a.d)}m</span>
+            ${(ref && ref.gps) ? `<span class="em-aed-dir">${escapeHtml(a.brng)} ${Number(a.d)}m</span>` : ''}
             <button class="em-nav-btn" onclick="openAedNavigation(${Number(a.lat)}, ${Number(a.lng)})">導航（開地圖）</button>
           </div>
         </div>
@@ -591,11 +610,13 @@
         return;
       }
       const mobLabels = { self: '🚶 自行行動', assist: '🤝 需攙扶', carry: '🦽 輪椅／抬送' };
-      box.innerHTML = mainChars.map(name => {
+      const tplNote = mainChars.some(n => isTemplateHealth(getMemberVisual(n))) ? `<div class="tpl-health-note">⚠️ ${TEMPLATE_HEALTH_NOTE}</div>` : '';
+      box.innerHTML = tplNote + mainChars.map(name => {
         const m = getMemberVisual(name);
-        const bloodShow = m.blood ? escapeHtml(maskText(m.blood)) : '';
-        const medShow = m.medical ? escapeHtml(maskText(m.medical)) : '<span style="color:var(--text-muted);">未填寫</span>';
-        const noteShow = m.rallyNote ? escapeHtml(maskText(m.rallyNote)) : '<span style="color:var(--text-muted);">未填寫</span>';
+        // 讀不出來時明說不代表沒有過敏；沒填寫「過敏未填」，不用灰色（工項 80，災防顧問）
+        const bloodShow = m.bloodUnreadable ? HEALTH_UNREADABLE_BLOOD : (m.blood ? escapeHtml(maskText(m.blood)) : '血型未填');
+        const medShow = m.medicalUnreadable ? `<span class="health-unreadable">${escapeHtml(HEALTH_UNREADABLE_MED)}</span>` : (m.medical ? escapeHtml(maskText(m.medical)) : '過敏未填');
+        const noteShow = m.rallyNoteUnreadable ? '<span class="health-unreadable">⚠️ 讀不出來</span>' : (m.rallyNote ? escapeHtml(maskText(m.rallyNote)) : '<span style="color:var(--text-muted);">未填寫</span>');
         return `
           <div class="id-card">
             <div class="id-card-header">
@@ -611,7 +632,7 @@
                 <button class="btn btn-warn" style="padding:3px 7px; font-size:0.72rem;" data-act="hide-member" data-name="${escapeHtml(name)}" title="標記為備用背包（保留物資紀錄但不列防災卡）">🚫 移出</button>
               </div>
             </div>
-            <div><strong>💊 過敏／常用藥：</strong>${medShow}</div>
+            <div>${m.medicalUnreadable ? medShow : `<strong>💊 過敏／常用藥：</strong>${medShow}`}</div>
             <div style="margin-top:2px;"><strong>🩺 醫療與照顧備註：</strong>${noteShow}</div>
           </div>
         `;
@@ -839,7 +860,7 @@
       const mainChars = (globalData && globalData.characters) ? globalData.characters.filter(n => getMemberVisual(n).memberType !== 'pack') : [];
       const members = mainChars.map(n => {
         const m = getMemberVisual(n);
-        return { name: n, blood: m.blood || '血型未填', medical: m.medical || '過敏未填' }; // 沒填不等於沒有過敏（D-01，災防顧問）
+        return { name: n, blood: m.bloodUnreadable ? HEALTH_UNREADABLE_BLOOD : (m.blood || '血型未填'), medical: m.medicalUnreadable ? HEALTH_UNREADABLE_MED : (m.medical || '過敏未填') }; // 沒填不等於沒有過敏（D-01，災防顧問）
       });
       const contacts = (contactsData || []).slice(0, 3).map(c => `${c.name}(${c.relation}):${c.phone}`);
       const rally = (locationsData || []).slice(0, 2).map(l => `${locTypeLabel(l.type)}:${l.name}`);
@@ -977,7 +998,7 @@
       },
       shelter: {
         title: '🧭 什麼是「在宅垂直避難」與「建物快篩」？',
-        body: '借鏡日本內閣府指引：避難是「避開危險」，不一定要離開家。若大樓耐震良好且未出現柱牆 45 度 X 型裂縫或門框變形，在宅留守往往比去擁擠的避難所更安全；淹水時則往 3 樓以上高處移動。'
+        body: '避難是「避開危險」，不一定要離開家。若大樓耐震良好且未出現柱牆 45 度 X 型裂縫或門框變形，在宅留守往往比去擁擠的避難所更安全。淹水時，政府勸告撤離就照指示撤離；只有來不及撤離、房子是鋼筋混凝土又不在水岸邊時，才往 2 樓以上暫時避難（淹水部分依內政部 2025-10-01 說明）。土石流潛勢區一律以提早撤離為主。'
       },
       barrel: {
         title: '🔥 什麼是「木桶短板天數」與「滾動式輪替」？',

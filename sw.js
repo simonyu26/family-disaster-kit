@@ -5,6 +5,17 @@ const APP_VERSION = (() => {
 })();
 const APP_CACHE = 'disaster-app-' + APP_VERSION;
 const TILE_CACHE = 'disaster-map-tiles-v1';
+// 開頁最多等網路 3 秒，沒回應就先用手機裡的版本（訊號弱、基地台壅塞時也打得開，D-05、D-06；工程顧問 12/23 定 3000）
+const NAV_TIMEOUT_MS = 3000;
+// 圖磚最多存 3000 張（約 45～75MB），超過刪最舊的；太大時瀏覽器可能把整個網站的資料清掉（E-10，工程顧問 12/23 定）。js/map.js 用同一個數字
+const TILE_CACHE_MAX = 3000;
+let tilePutsSinceTrim = 0;
+function trimTileCache() {
+  return caches.open(TILE_CACHE).then((cache) => cache.keys().then((keys) => {
+    const extra = keys.length - TILE_CACHE_MAX;
+    return extra > 0 ? Promise.all(keys.slice(0, extra).map((k) => cache.delete(k))) : null;
+  }));
+}
 
 
 const APP_ASSETS = [
@@ -85,7 +96,9 @@ self.addEventListener('fetch', (event) => {
           if (cached) return cached;
           return fetch(event.request).then((networkRes) => {
             if (networkRes && networkRes.ok) {
-              cache.put(event.request, networkRes.clone());
+              const saved = cache.put(event.request, networkRes.clone());
+              // 每存 50 張檢查一次上限，避免每張都列出整個快取
+              if (++tilePutsSinceTrim >= 50) { tilePutsSinceTrim = 0; event.waitUntil(saved.then(trimTileCache).catch(() => {})); }
             }
             return networkRes;
           }).catch(() => new Response('', { status: 404 }));
@@ -102,18 +115,20 @@ self.addEventListener('fetch', (event) => {
     url.pathname.endsWith('/index.html');
 
 
+  // 開頁：先等網路，最多 NAV_TIMEOUT_MS；逾時或斷網就用快取裡的首頁，網路請求留在背景（A6）。
+  // 執行時不再把首頁寫進快取：首頁只在 install 時和同一版的程式整包寫入，
+  // 避免舊快取裡出現新首頁配舊程式，更新到一半斷網時緊急模式失效（A7，工程顧問）。
   if (isHtmlNav) {
-    event.respondWith(
-      fetch(event.request)
-        .then((networkRes) => {
-          if (networkRes && networkRes.ok) {
-            const clone = networkRes.clone();
-            caches.open(APP_CACHE).then((cache) => cache.put(event.request, clone));
-          }
-          return networkRes;
-        })
-        .catch(() => caches.match(event.request).then((c) => c || caches.match('./index.html')))
-    );
+    const net = fetch(event.request);
+    event.waitUntil(net.then(() => {}, () => {}));
+    const fromCache = () => caches.match(event.request).then((c) => c || caches.match('./index.html'));
+    event.respondWith(new Promise((resolve) => {
+      let settled = false;
+      const finish = (res) => { if (!settled && res) { settled = true; resolve(res); } };
+      const timer = setTimeout(() => { fromCache().then(finish); }, NAV_TIMEOUT_MS);
+      net.then((res) => { clearTimeout(timer); finish(res); })
+        .catch(() => { clearTimeout(timer); fromCache().then((c) => finish(c || Response.error())); });
+    }));
     return;
   }
 
@@ -122,7 +137,8 @@ self.addEventListener('fetch', (event) => {
     caches.match(event.request).then((cached) => {
       if (cached) return cached;
       return fetch(event.request).then((res) => {
-        if (res && res.ok && event.request.method === 'GET') {
+        // 只存同網站的檔案：外部查詢（例如 AED）不存，免得快取無限長大、一直拿到舊結果（E-10）
+        if (res && res.ok && event.request.method === 'GET' && url.origin === self.location.origin) {
           const clone = res.clone();
           caches.open(APP_CACHE).then((cache) => cache.put(event.request, clone));
         }

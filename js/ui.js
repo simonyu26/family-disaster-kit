@@ -168,7 +168,7 @@
           buddy: ['🦉', '🦊', '🐱', '🐰', '🐻'][idx % 5],
           memberType: c.endsWith('+') ? 'light' : (c === '家庭儲備' ? 'base' : 'main'),
           mobility: (isElder && c === '長輩') ? 'assist' : 'self',
-          blood: 'O型', cpr: idx <= 2, bousai: idx === 0, medical: '無特殊過敏', rally: ''
+          blood: '', cpr: idx <= 2, bousai: idx === 0, medical: '', rally: '' // 血型、過敏留空，畫面會顯示「未填」（D-01）
         };
       });
       globalData = tplInv;

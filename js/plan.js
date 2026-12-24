@@ -71,20 +71,23 @@
     }
 
 
+    // 回傳 AED 陣列；兩個來源都查不到（斷線、被擋、逾時）回 null，呼叫的地方就保留舊的快取（工項 78）
     async function fetchAedsForCoord(lat, lng) {
+      lat = roundCoord(lat); lng = roundCoord(lng);
+      let reached = false;
       const url = getGasUrl();
       if (url) {
         try {
           const res = await fetchGasWithTimeout(`${url}?action=getAeds&lat=${lat}&lng=${lng}&_t=${Date.now()}`); // 逾時就改查 OSM（D-06）
           const json = await res.json();
-          if (json.ok && Array.isArray(json.aeds) && json.aeds.length > 0) return json.aeds;
+          if (json.ok && Array.isArray(json.aeds)) { reached = true; if (json.aeds.length > 0) return json.aeds; }
         } catch (e) {}
       }
       try {
         const query = `[out:json][timeout:10];node["emergency"="defibrillator"](around:2000,${lat},${lng});out body 20;`;
         const res = await fetch('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(query));
         const data = await res.json();
-        if (data.elements && data.elements.length > 0) {
+        if (Array.isArray(data.elements)) {
           return data.elements.map(el => ({
             name: (el.tags && (el.tags['defibrillator:location'] || el.tags.name || el.tags.operator)) || '公共 AED 點位',
             place: (el.tags && (el.tags['defibrillator:location'] || el.tags.description)) || 'OpenStreetMap 登錄點',
@@ -93,15 +96,16 @@
           }));
         }
       } catch (e) {}
-      return [];
+      return reached ? [] : null;
     }
 
 
     async function downloadAllLocationsOfflinePack() {
       if (!navigator.onLine) { showToast('🟠 預載離線包需要網路連線', 'warn'); return; }
+      if (!(locationsData && locationsData.length > 0) && !mapInstance) { showToast('🟠 請先釘選集合點，或打開地圖移到要下載的地方', 'warn'); return; }
       const targets = (locationsData && locationsData.length > 0)
         ? locationsData
-        : [{ id: 'current', name: '目前地圖中心', lat: mapInstance ? mapInstance.getCenter().lat : 25.0330, lng: mapInstance ? mapInstance.getCenter().lng : 121.5430 }];
+        : [{ id: 'current', name: '目前地圖中心', lat: mapInstance.getCenter().lat, lng: mapInstance.getCenter().lng }];
 
 
       const urlSet = new Set();
@@ -118,26 +122,29 @@
 
 
       const urls = [...urlSet];
-      if (!confirm(`準備為 ${targets.length} 個避難點位統一下載周邊離線圖磚（共 ${urls.length} 張）並同步快取各點周邊 AED，是否繼續？`)) return;
+      const overLimit = (await tileCacheCount()) + urls.length > TILE_CACHE_MAX;
+      if (!confirm(`準備為 ${targets.length} 個避難點位統一下載周邊離線圖磚（共 ${urls.length} 張）並同步快取各點周邊 AED，是否繼續？` + (overLimit ? `\n\n⚠️ ${TILE_LIMIT_MSG}` : ''))) return;
 
 
       const btn = document.getElementById('btn-download-all-pack'), progEl = document.getElementById('tile-progress');
       btn.disabled = true; progEl.style.display = 'block';
       const cache = await caches.open('disaster-map-tiles-v1');
-      let done = 0;
+      let done = 0, tileFail = 0; // 失敗的張數要算出來，不可說成已完成（工項 78，D-01）
       for (let i = 0; i < urls.length; i += 6) {
         await Promise.all(urls.slice(i, i + 6).map(async (u) => {
-          try { if (!(await cache.match(u))) { const res = await fetch(u); if (res.ok) await cache.put(u, res); } } catch (e) {}
+          try { if (!(await cache.match(u))) { const res = await fetch(u); if (res.ok) await cache.put(u, res); else tileFail++; } } catch (e) { tileFail++; }
           done++;
         }));
         progEl.innerText = `📥 預載全點位圖磚中：${done} / ${urls.length} 張 (${Math.round((done / urls.length) * 100)}%)`;
       }
 
 
+      let aedFail = 0;
       for (let i = 0; i < targets.length; i++) {
         const t = targets[i];
         progEl.innerText = `❤️ 預載【${t.name}】周邊 AED（${i + 1}/${targets.length}）...`;
         const aeds = await fetchAedsForCoord(t.lat, t.lng);
+        if (aeds === null) { aedFail++; continue; } // 查不到就保留舊的 AED，不清空
         if (t.id === 'current') {
           aedsData = aeds;
           localStorage.setItem('camp_aeds_cache_v20', JSON.stringify(aedsData));
@@ -147,20 +154,27 @@
       }
       localStorage.setItem('camp_aeds_by_loc_v22', JSON.stringify(aedsByLocCache));
       btn.disabled = false;
-      progEl.innerText = `✅ 已完成 ${targets.length} 個避難點之離線地圖與 AED 預載！`;
+      const trimmed = await trimTileCacheToMax();
       populateAedLocationSelect();
       renderSosInlineAeds(); renderAedLocations(); // 緊急頁清單先畫，地圖程式庫沒載入也看得到
       updateTileCacheCount();
-      showToast('✅ 全點位離線地圖與周邊 AED 已安裝完成！', 'success');
+      if (tileFail || aedFail) {
+        const msg = `⚠️ 有 ${tileFail} 張地圖、${aedFail} 個地點的 AED 沒下載到，請在網路穩定時再按一次。` + (trimmed ? TILE_LIMIT_MSG : '');
+        progEl.innerText = msg;
+        showToast(msg, 'warn', { sticky: true });
+      } else {
+        progEl.innerText = `✅ 已完成 ${targets.length} 個避難點之離線地圖與 AED 預載！` + (trimmed ? TILE_LIMIT_MSG : '');
+        showToast(trimmed ? '⚠️ ' + TILE_LIMIT_MSG : '✅ 全點位離線地圖與周邊 AED 已安裝完成！', trimmed ? 'warn' : 'success', trimmed ? { sticky: true } : undefined);
+      }
     }
 
 
     // ================= P1-2 (v2.6 升級): 震後 30 秒建物快篩＋避難判定樹＋失聯匯合協議 =================
     function loadDecisionAndReunify() {
-      const dec = JSON.parse(localStorage.getItem('camp_decision_profile_v22') || '{"floor":"mid","struct":"good","hazard":"safe","crack":false,"door":false}');
+      const dec = readDecisionProfile();
       if (document.getElementById('dec-floor')) document.getElementById('dec-floor').value = dec.floor || 'mid';
       if (document.getElementById('dec-struct')) document.getElementById('dec-struct').value = dec.struct || 'good';
-      if (document.getElementById('dec-hazard')) document.getElementById('dec-hazard').value = dec.hazard || 'safe';
+      if (document.getElementById('dec-hazard')) document.getElementById('dec-hazard').value = dec.hazard;
       if (document.getElementById('chk-bldg-crack')) document.getElementById('chk-bldg-crack').checked = !!dec.crack;
       if (document.getElementById('chk-bldg-door')) document.getElementById('chk-bldg-door').checked = !!dec.door;
       renderDecisionResult(dec);
@@ -186,8 +200,25 @@
     }
 
 
+    // 避難判定設定（v:2）：周邊風險分成 unknown 還沒查、none 查過不在潛勢區、flood 淹水、debris 土石流（災防顧問 12/23 定稿）。
+    // 舊設定改任何欄位就整份存下，存著 safe 不代表真的選過，一律當成還沒查；舊 flood 分不出淹水或土石流，先照土石流的撤離建議，並請使用者重選（工程顧問）。
+    const DECISION_HAZARDS = ['unknown', 'none', 'flood', 'debris'];
+    function readDecisionProfile() {
+      let dec = {};
+      try { dec = JSON.parse(localStorage.getItem('camp_decision_profile_v22') || '{}') || {}; } catch (e) { dec = {}; }
+      if (dec.v !== 2) {
+        const old = dec.hazard;
+        dec.hazard = old === 'flood' ? 'debris' : 'unknown';
+        if (old === 'flood') dec.reselect = true;
+      }
+      if (!DECISION_HAZARDS.includes(dec.hazard)) dec.hazard = 'unknown';
+      return dec;
+    }
+
+
     function saveDecisionProfile() {
       const dec = {
+        v: 2,
         floor: document.getElementById('dec-floor').value,
         struct: document.getElementById('dec-struct').value,
         hazard: document.getElementById('dec-hazard').value,
@@ -210,13 +241,20 @@
       const eqAdvice = dec.struct === 'old'
         ? '🚨 <strong>強震後建議【立即撤離至 Plan A 空曠集合點】</strong>（因建物老舊或結構有疑慮，應優先避開餘震倒塌風險）。'
         : '🏠 <strong>強震後建議【優先在宅確認安全（留守避難）】</strong>（確認無結構紅線裂縫、瓦斯電線安全且水糧充足時，留在家中比湧入避難所更安全）。';
-      const floodAdvice = dec.hazard === 'flood'
-        ? (dec.floor === 'low'
-          ? '🚨 <strong>豪雨／颱風建議【發布警戒即提前撤離至 Plan B】</strong>（低樓層且位於淹水／坡地潛勢區，不可等積水才走）。'
-          : '🏠 <strong>豪雨／颱風建議【就地垂直避難】</strong>（位於 3 樓以上較不易受淹水波及，注意停電後加壓馬達停水與馬桶凝固劑備援）。')
-        : '✅ <strong>豪雨／颱風建議【在宅避難為主】</strong>（周邊屬低風險區，留意停水停電備援即可）。';
-      box.className = 'decision-result' + ((dec.struct === 'old' || (dec.hazard === 'flood' && dec.floor === 'low')) ? ' warn' : '');
-      box.innerHTML = `<div>${eqAdvice}</div><div style="margin-top:4px;">${floodAdvice}</div>`; // 固定字串（程式內建議文字）
+      const rainAdvice = {
+        unknown: '❔ 豪雨／颱風：還不知道。請先查住家是不是在淹水或土石流潛勢區，查完再回來選。',
+        none: '🏠 豪雨／颱風：以在家避難為主，準備停水停電時的用水與照明。政府發布撤離時，照指示撤離。',
+        floodLow: '🚨 豪雨／颱風：發布淹水警戒或政府勸告撤離時，就提前撤離到 Plan B，不要等積水才走。',
+        floodHigh: '⚠️ 豪雨／颱風：政府勸告撤離時，照指示撤離。來不及撤離時，若房子是鋼筋混凝土、不在水岸邊，才留在 2 樓以上暫時避難。停電時加壓馬達會停水，先備好用水和馬桶凝固劑。',
+        floodOld: '🚨 豪雨／颱風：建物結構有疑慮，不適合留在家裡等水退。發布淹水警戒或政府勸告撤離時，就提前撤離到 Plan B。',
+        debris: '🚨 豪雨／颱風：土石流黃色警戒時就準備撤離，長輩、小孩和行動不便的家人先走；紅色警戒時一定要撤離到避難處所或外地親友家。只有來不及撤離時，才往溪流兩側的高地，或鋼筋混凝土房子的 3 樓以上暫時避難。'
+      };
+      const h = dec.hazard;
+      const rainKey = h === 'flood' ? (dec.floor === 'low' ? 'floodLow' : (dec.struct === 'old' ? 'floodOld' : 'floodHigh')) : (rainAdvice[h] ? h : 'unknown');
+      const rainWarn = h === 'flood' || h === 'debris';
+      box.className = 'decision-result' + ((dec.struct === 'old' || rainWarn) ? ' warn' : (h === 'unknown' ? ' neutral' : ''));
+      box.innerHTML = `<div>${eqAdvice}</div><div class="dec-rain">${rainAdvice[rainKey]}</div>`
+        + (dec.reselect ? '<div class="dec-rain">請重新選擇：淹水潛勢區，還是土石流潛勢溪流或山坡地附近？</div>' : ''); // 固定字串（程式內建議文字）
     }
 
 
@@ -344,7 +382,7 @@
     }
 
 
-    // ================= v2.9.30 存放地點：每個包記錄放在哪裡，天數照地點分開算（D-01，Simon 2026-11-23 選擇卡「兩段一起做」） =================
+    // ================= v2.9.30 存放地點：每個包記錄放在哪裡，天數照地點分開算（D-01，擁有者 2026-11-23 選擇卡「兩段一起做」） =================
     // 包的地點存在成員資料的 place：空白＝還沒選；home／car／work／other＝地點類型；plc_ 開頭＝存放地點清單的 ID。
     // 還沒選、地點不見了的包一律不算進任何地點（寧可顯示不知道，D-01；使用者顧問、災防顧問）。
     const PLACE_TYPES = ['home', 'car', 'work', 'other'];
@@ -994,7 +1032,7 @@
     function renderSustainDashboard() {
       if (!globalData || !globalData.items || !globalData.characters.length) return;
       const rawSelected = (invSubMode === 'character' && currentChar) ? currentChar : (myChar || globalData.characters[0]);
-      // 找出對應的主角名稱（若點選 Simon+，主角仍對應 Simon）
+      // 找出對應的主角名稱（若點選某人的輕量包「○○+」，主角仍對應○○）
       const baseOwner = rawSelected.endsWith('+') ? rawSelected.slice(0, -1) : (rawSelected === '家庭儲備' ? (myChar || globalData.characters[0]) : rawSelected);
       const lightPackName = globalData.characters.find(c => c === baseOwner + '+') || '';
       // 地點分組（v2.9.30）：全家基地只算放在家裡的包；還沒選、地點不見了的包不算進任何地點（D-01）

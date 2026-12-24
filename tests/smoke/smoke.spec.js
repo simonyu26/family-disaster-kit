@@ -188,6 +188,338 @@ test('「待同步」膠囊點擊範圍至少 48px 高', async ({ page }) => {
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
+// 工項 77：避難判定、噎到步驟、過敏未填、避難處所（文字依災防顧問 2026-12-23 定稿）
+test.describe('應變文字（工項 77）', () => {
+  async function decisionText(page, profile) {
+    await page.evaluate(p => {
+      if (p === null) localStorage.removeItem('camp_decision_profile_v22'); else localStorage.setItem('camp_decision_profile_v22', JSON.stringify(p));
+      loadDecisionAndReunify();
+    }, profile);
+    return page.evaluate(() => { const b = document.getElementById('decision-result-box'); return { text: b.innerText, cls: b.className, hazard: document.getElementById('dec-hazard').value }; });
+  }
+  test('避難判定：沒設定、舊的 safe 都當成還沒查；舊的 flood 照土石流撤離並請重選', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html');
+    for (const p of [null, { floor: 'mid', struct: 'good', hazard: 'safe' }]) {
+      const r = await decisionText(page, p);
+      expect(r.hazard).toBe('unknown');
+      expect(r.text).toContain('還不知道');
+      expect(r.text).not.toContain('✅');
+      expect(r.text).not.toContain('在宅避難為主');
+      expect(r.cls).toContain('neutral');
+    }
+    const r = await decisionText(page, { floor: 'high', struct: 'good', hazard: 'flood' });
+    expect(r.hazard).toBe('debris');
+    expect(r.text).toContain('一定要撤離');
+    expect(r.text).toContain('請重新選擇');
+    expect(r.cls).toContain('warn');
+    // 使用者改任一欄存檔後寫 v:2，不再要求重選
+    await page.evaluate(() => saveDecisionProfile());
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('camp_decision_profile_v22')));
+    expect(saved.v).toBe(2);
+    expect(saved.hazard).toBe('debris');
+    expect((await decisionText(page, saved)).text).not.toContain('請重新選擇');
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('避難判定：土石流任何樓層都撤離；淹水 3 樓以上不再是「就地垂直避難」', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html');
+    for (const floor of ['low', 'mid', 'high']) {
+      const r = await decisionText(page, { v: 2, floor, struct: 'good', hazard: 'debris' });
+      expect(r.text).toContain('一定要撤離');
+      expect(r.text).not.toContain('就地垂直避難');
+      expect(r.cls).toContain('warn');
+    }
+    const fh = await decisionText(page, { v: 2, floor: 'high', struct: 'good', hazard: 'flood' });
+    expect(fh.text).toContain('照指示撤離');
+    expect(fh.text).not.toContain('就地垂直避難');
+    expect(fh.cls).toContain('warn');
+    const fo = await decisionText(page, { v: 2, floor: 'mid', struct: 'old', hazard: 'flood' });
+    expect(fo.text).toContain('不適合留在家裡等水退');
+    const none = await decisionText(page, { v: 2, floor: 'mid', struct: 'good', hazard: 'none' });
+    expect(none.text).toContain('以在家避難為主');
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('噎到步驟：先拍背再推壓；出處在朗讀範圍外', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html');
+    await page.evaluate(() => setFirstAidTab('choke'));
+    const pane = page.locator('#fa-pane-choke');
+    await expect(pane).toContainText('拍背 5 次');
+    await expect(pane).toContainText('單手掌根壓胸 5 次');
+    await expect(pane).not.toContainText('兩指');
+    await expect(pane).not.toContainText('出處');
+    expect(await page.evaluate(() => document.getElementById('fa-src-choke').hidden)).toBe(false);
+    await expect(page.locator('#fa-src-choke')).toContainText('審閱日期');
+    await page.evaluate(() => setFirstAidTab('cpr'));
+    expect(await page.evaluate(() => document.getElementById('fa-src-choke').hidden)).toBe(true);
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('過敏未填不寫成「無」；範本不預填血型與過敏；舊範本值有提醒', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html');
+    await page.evaluate(() => initLocalFamilyTemplate('core3'));
+    await page.waitForTimeout(300);
+    const tpl = await page.evaluate(() => globalData.characters.map(n => getMemberVisual(n)).map(m => [m.blood, m.medical]));
+    tpl.forEach(([b, m]) => { expect(b).toBe(''); expect(m).toBe(''); });
+    await page.evaluate(() => openPlanPrintModal());
+    await expect(page.locator('#plan-print-content')).toContainText('未填（不代表沒有過敏）');
+    await expect(page.locator('#plan-print-content')).not.toContainText('範本的示範資料');
+    // 以前載入的範本：血型 O型、過敏「無特殊過敏」
+    await page.evaluate(() => { const n = globalData.characters.find(c => getMemberVisual(c).memberType === 'main'); localHealthMap[n] = { blood: 'O型', medical: '無特殊過敏', rallyNote: '' }; renderFamilyIdCards(); openPlanPrintModal(); });
+    await expect(page.locator('#family-idcards-box')).toContainText('範本的示範資料');
+    await expect(page.locator('#plan-print-content')).toContainText('範本的示範資料');
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('避難處所：改連官方專區，舊的地圖查詢已移除；存過地點提醒核對一次', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html');
+    await expect(page.locator('a.shelter-link')).toHaveAttribute('href', 'https://adr.npa.gov.tw/');
+    expect(await page.evaluate(() => typeof loadNearbyShelters)).toBe('undefined');
+    await page.evaluate(() => { locationsData = [{ id: 'l1', name: '緊急避難設施', type: 'rally', lat: 25.04, lng: 121.55, note: '' }]; switchTab('map'); renderMapLocations(); });
+    await expect(page.locator('#shelter-check-notice')).toBeVisible();
+    await expect(page.locator('#locations-list')).toContainText('緊急避難設施（請核對）');
+    await page.locator('#shelter-check-notice button').click();
+    await expect(page.locator('#shelter-check-notice')).toBeHidden();
+    await page.evaluate(() => renderMapLocations());
+    await expect(page.locator('#shelter-check-notice')).toBeHidden();
+    await noHScroll(page);
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+});
+
+// 工項 78：AED 清單沒有定位時不顯示錯的距離、不用寫死的座標；查不到時保留舊資料
+test.describe('AED 參考點（工項 78）', () => {
+  const AEDS = [{ name: '虛構里民活動中心', place: '一樓大廳', addr: '', lat: 22.6300, lng: 120.3000 }, { name: '虛構國小', place: '警衛室', addr: '', lat: 22.6310, lng: 120.3010 }];
+  const LOC = { id: 'l1', name: '虛構公園', type: '🏠 Plan A 第一集合點（住家周邊）', lat: 22.6305, lng: 120.3005, note: '' };
+  test('沒有定位、有集合點：說明是哪裡附近，不顯示距離；定位後重算', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html', { geo: false });
+    await page.evaluate(({ aeds, loc }) => { userPos = null; aedsData = aeds; locationsData = [loc]; renderSosInlineAeds(); }, { aeds: AEDS, loc: LOC });
+    const box = page.locator('#sos-inline-aed-box');
+    await expect(box).toContainText('還沒取得位置。下面是「虛構公園」附近的 AED');
+    expect(await box.innerText()).not.toMatch(/\d+\s*(m|公尺)/);
+    await page.evaluate(() => setUserPos({ coords: { latitude: 22.6301, longitude: 120.3001, accuracy: 10 }, timestamp: Date.now() }));
+    await expect(box).not.toContainText('還沒取得位置');
+    expect(await box.innerText()).toMatch(/\d+m/);
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('沒有定位也沒有地點：按更新不查詢、不覆蓋已存的 AED', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html', { geo: false });
+    const asked = [];
+    page.context().on('request', r => { if (/overpass|script\.google/.test(r.url())) asked.push(r.url()); }); // 含 Service Worker 發出的請求
+    await page.evaluate(aeds => { userPos = null; locationsData = []; aedsData = aeds; localStorage.setItem('camp_aeds_cache_v20', JSON.stringify(aeds)); }, AEDS);
+    await page.evaluate(() => loadNearbyAeds(true));
+    expect(asked).toEqual([]);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('camp_aeds_cache_v20')).length)).toBe(2);
+    const text = await page.locator('#sos-inline-aed-box').innerText();
+    expect(text).toContain('無法排出最近的 AED');
+    expect(text).not.toMatch(/\d+\s*(m|公尺)/);
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('查 AED 時座標只送到小數 3 位', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html', { geo: false });
+    // 直接在頁面裡攔 fetch 記下網址：不經 Service Worker、不連外網，各瀏覽器結果一致（CI 有真網路）
+    const asked = await page.evaluate(async () => {
+      const urls = []; const realFetch = window.fetch;
+      window.fetch = async (u, o) => { urls.push(decodeURIComponent(String(u)) + ' ' + decodeURIComponent(String((o && o.body) || ''))); return new Response('{"elements":[]}', { status: 200, headers: { 'Content-Type': 'application/json' } }); };
+      try { userPos = { lat: 22.6301234, lng: 120.3009876, acc: 10, ts: Date.now(), time: '' }; await loadNearbyAeds(false); } finally { window.fetch = realFetch; }
+      return urls;
+    });
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked[0]).toContain('22.63,120.301');
+    expect(asked[0]).not.toContain('22.6301234');
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('離線包下載失敗：保留舊的 AED，不說已完成', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html', { geo: false });
+    page.on('dialog', d => d.accept());
+    await page.evaluate(({ aeds, loc }) => { locationsData = [loc]; aedsByLocCache = { l1: aeds }; localStorage.setItem('camp_aeds_by_loc_v22', JSON.stringify(aedsByLocCache)); }, { aeds: AEDS, loc: LOC });
+    // 外部網址一律失敗（CI 有真網路，不能靠連不出去來模擬）
+    await page.evaluate(async () => {
+      const realFetch = window.fetch;
+      window.fetch = (u, o) => new URL(String(u), location.href).origin === location.origin ? realFetch(u, o) : Promise.reject(new TypeError('Failed to fetch'));
+      try { await downloadAllLocationsOfflinePack(); } finally { window.fetch = realFetch; }
+    });
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('camp_aeds_by_loc_v22')).l1.length)).toBe(2);
+    const prog = await page.locator('#tile-progress').innerText();
+    expect(prog).toContain('沒下載到');
+    expect(prog).not.toContain('已完成');
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+});
+
+// 工項 79：訊號弱、更新到一半斷網時也打得開；離線圖磚有上限
+test.describe('打不開的情況（工項 79）', () => {
+  // 每項用自己的伺服器，才能模擬壞網路而不影響其他測試
+  async function withSite(fn) {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'smoke-net-'));
+    fs.cpSync(ROOT, tmp, { recursive: true, filter: s => !/[\\/](node_modules|\.git|test-results|tests)([\\/]|$)/.test(s) });
+    const s2 = await startServer(tmp);
+    try { await fn(s2, tmp); } finally { await s2.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+  }
+  async function waitSw(page) {
+    await page.waitForFunction(() => navigator.serviceWorker && navigator.serviceWorker.controller, null, { timeout: 15_000 }).catch(async () => { await page.reload(); });
+    await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 15_000 });
+  }
+  test('伺服器收下連線但不回應：3.5 秒內開出緊急模式', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Playwright 的 WebKit 不支援 Service Worker 離線測試');
+    await withSite(async s2 => {
+      const errors = await open(page, s2.url + '/index.html');
+      await waitSw(page);
+      await page.waitForTimeout(500);
+      s2.setNet({ hang: p => true });
+      const t0 = Date.now();
+      await page.reload({ waitUntil: 'commit' });
+      await page.waitForFunction(() => typeof toggleEmergencyMode === 'function', null, { timeout: 10_000 });
+      await enterEmergency(page);
+      const ms = Date.now() - t0;
+      expect(ms, `開出緊急模式花了 ${ms}ms`).toBeLessThan(3500);
+      await expect(page.locator('#guide-sop-pane .sos-triage-btn')).toHaveCount(4);
+      s2.setNet({});
+      expect(errors, errors.join('\n')).toEqual([]);
+    });
+  });
+  test('更新到一半斷網：只抓到新首頁、其他檔沒抓到，之後離線重開緊急模式仍可用', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Playwright 的 WebKit 不支援 Service Worker 離線測試');
+    await withSite(async (s2, tmp) => {
+      const errors = await open(page, s2.url + '/index.html');
+      await waitSw(page);
+      await page.waitForTimeout(500);
+      // 發布新版：改版號，舊 SW 的快取裡沒有新網址的檔案
+      const NEW = APP_VERSION + '-half';
+      for (const f of fs.readdirSync(tmp, { recursive: true }).map(String).filter(f => /\.(html|js|css)$/.test(f) && !f.includes('vendor'))) {
+        const p = path.join(tmp, f); const t = fs.readFileSync(p, 'utf8');
+        if (t.includes(APP_VERSION)) fs.writeFileSync(p, t.split(APP_VERSION).join(NEW));
+      }
+      // 只有首頁抓得到，其他檔（含新的 sw.js）抓到一半就斷
+      s2.setNet({ drop: p => !(p === '/' || p.endsWith('/index.html')) });
+      await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
+      await page.waitForTimeout(1500);
+      await page.context().setOffline(true);
+      const before = errors.length;
+      await page.reload();
+      await page.waitForFunction(() => typeof switchTab === 'function');
+      await checkEmergencyUsable(page, { full: false });
+      await page.context().setOffline(false);
+      s2.setNet({});
+      const after = errors.slice(before);
+      expect(after, after.join('\n')).toEqual([]);
+    });
+  });
+  test('離線圖磚超過上限刪最早的；下載前會先說', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html');
+    const r = await page.evaluate(async () => {
+      const cache = await caches.open('disaster-map-tiles-v1');
+      const all = [];
+      for (let i = 0; i < TILE_CACHE_MAX + 5; i++) all.push(cache.put(`https://tile.openstreetmap.org/1/0/${i}.png`, new Response('x')));
+      await Promise.all(all);
+      const trimmed = await trimTileCacheToMax();
+      const keys = (await cache.keys()).map(k => k.url);
+      return { trimmed, n: keys.length, first: keys.includes('https://tile.openstreetmap.org/1/0/0.png'), last: keys.includes(`https://tile.openstreetmap.org/1/0/${TILE_CACHE_MAX + 4}.png`) };
+    });
+    expect(r.trimmed).toBe(5);
+    expect(r.n).toBe(3000);
+    expect(r.first).toBe(false);
+    expect(r.last).toBe(true);
+    let dialogText = '';
+    page.on('dialog', d => { dialogText = d.message(); d.dismiss(); });
+    await page.evaluate(() => { switchTab('map'); });
+    await page.waitForFunction(() => typeof mapInstance !== 'undefined' && mapInstance);
+    await page.evaluate(() => downloadAreaTiles());
+    expect(dialogText).toContain('離線地圖已達上限，較早下載的地區會被刪掉');
+    await page.evaluate(() => caches.delete('disaster-map-tiles-v1'));
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+});
+
+// 工項 80：健康資料不被清空、改名失敗不遺失、讀不出來時明說（GAS 網址、通行碼、成員都是虛構的，S-08）
+test.describe('健康資料（工項 80）', () => {
+  const FAKE_GAS = 'https://script.google.com/macros/s/TEST-FAKE-ID/exec';
+  // 在頁面裡換掉 fetch 攔後端請求：不經 Service Worker、不連外網，WebKit 也一樣（mode：'ok' 成功、'fail' 連線失敗）
+  async function setup(page, mode) {
+    const errors = await open(page, site.url + '/index.html');
+    await page.evaluate(({ gas, mode }) => {
+      localStorage.setItem('camp_gas_url', gas); localStorage.setItem('camp_gas_pin', 'TESTPIN99');
+      globalData = { characters: ['虛構甲'], items: [] }; membersMap = { '虛構甲': { avatar: '🧑', buddy: '🐾', memberType: 'main', mobility: 'self' } };
+      localHealthMap = { '虛構甲': { blood: 'A型', medical: '對花生過敏', rallyNote: '' } };
+      window.__gasPosts = [];
+      const realFetch = window.fetch;
+      window.fetch = (u, o) => {
+        if (!String(u).startsWith(gas)) return realFetch(u, o);
+        try { window.__gasPosts.push(JSON.parse((o && o.body) || '{}')); } catch (e) { window.__gasPosts.push({}); }
+        if (mode === 'fail') return Promise.reject(new TypeError('Failed to fetch'));
+        return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      };
+    }, { gas: FAKE_GAS, mode });
+    return { errors, posts: () => page.evaluate(() => window.__gasPosts) };
+  }
+  async function editMember(page, newName) {
+    await page.evaluate(() => openMemberModal('虛構甲'));
+    if (newName) await page.fill('#member-name-input', newName);
+    await page.locator('#member-modal button', { hasText: '儲存' }).click();
+    await page.waitForTimeout(500);
+  }
+  test('沒勾同步：編輯成員不送血型、過敏、備註、緊急聯絡欄', async ({ page }) => {
+    const { errors, posts } = await setup(page, 'ok');
+    await page.evaluate(() => localStorage.removeItem(STORAGE_KEYS.SYNC_HEALTH));
+    await editMember(page);
+    const up = (await posts()).find(p => p.action === 'updateMember');
+    expect(up).toBeTruthy();
+    for (const k of ['blood', 'medical', 'rallyNote', 'iceContact']) expect(Object.keys(up)).not.toContain(k);
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('有勾同步：健康欄位照舊用 ENC: 送出（第 1 步不寫 ENC2）', async ({ page }) => {
+    const { errors, posts } = await setup(page, 'ok');
+    await page.evaluate(() => localStorage.setItem(STORAGE_KEYS.SYNC_HEALTH, '1'));
+    await editMember(page);
+    const up = (await posts()).find(p => p.action === 'updateMember');
+    expect(up.medical.startsWith('ENC:')).toBe(true);
+    expect(Object.keys(up)).not.toContain('iceContact');
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('改名時雲端失敗：醫療卡上的過敏資料還在', async ({ page }) => {
+    const { errors } = await setup(page, 'fail');
+    await editMember(page, '虛構乙');
+    const kept = await page.evaluate(() => localHealthMap['虛構甲'] && localHealthMap['虛構甲'].medical);
+    expect(kept).toBe('對花生過敏');
+    await page.evaluate(() => renderFamilyIdCards());
+    await expect(page.locator('#family-idcards-box')).toContainText('對花生過敏');
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('ENC2：正確的碼還原，錯的碼判定讀不出來（與後端同一組測試例）', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html');
+    const r = await page.evaluate(() => ['penicillin', 'O型', '對花生過敏 🥜', ''].map(x => {
+      const enc = encodeEnc2(x, '1234');
+      return { x, ok: decodeHealthField(enc, '1234'), w1: decodeHealthField(enc, '5678'), w2: decodeHealthField(enc, '12345') };
+    }));
+    for (const c of r) {
+      expect(c.ok).toEqual({ text: c.x, unreadable: false });
+      expect(c.w1.unreadable, c.x + ' 用 5678').toBe(true);
+      expect(c.w2.unreadable, c.x + ' 用 12345').toBe(true);
+    }
+    // 固定的對照值，後端測試用同一個字串核對兩邊格式一致
+    expect(await page.evaluate(() => encodeEnc2('penicillin', '1234'))).toBe('ENC2:CQRXDVAHVgRBV11dUltfWFhc');
+    expect(await page.evaluate(() => decodeHealthField('ENC:' + btoa('\xff\xfe'), 'x').unreadable)).toBe(true);
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('讀不出來：醫療卡、平安 QR、列印都說不代表沒有過敏，不顯示亂碼', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html');
+    await page.evaluate(() => {
+      localStorage.setItem('camp_gas_pin', '5678');
+      globalData = { characters: ['虛構甲'], items: [] }; localHealthMap = {};
+      membersMap = { '虛構甲': { avatar: '🧑', buddy: '🐾', memberType: 'main', mobility: 'self', blood: encodeEnc2('O型', '1234'), medical: encodeEnc2('penicillin', '1234'), rallyNote: '' } };
+      renderFamilyIdCards(); openPlanPrintModal();
+    });
+    const card = await page.locator('#family-idcards-box').innerText();
+    expect(card).toContain('過敏：讀不出來，不代表沒有過敏');
+    expect(card).toContain('血型：讀不出來');
+    expect(card, '讀不出來時警示和標題併成一行').not.toContain('過敏／常用藥');
+    const qr = await page.evaluate(() => JSON.stringify(familyQrParts().members));
+    expect(qr).toContain('讀不出來，不代表沒有過敏');
+    await expect(page.locator('#plan-print-content')).toContainText('過敏：讀不出來，不代表沒有過敏');
+    await page.evaluate(() => openMemberModal('虛構甲'));
+    await expect(page.locator('#member-health-unreadable')).toBeVisible();
+    await expect(page.locator('#member-health-unreadable')).toContainText('請重新填寫');
+    expect(await page.inputValue('#member-medical-input')).toBe('');
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+});
+
 test('緊急模式：四大卡、報案、求救簡訊、止血帶、閃光、醫療卡、平安 QR、長按結束都能用', async ({ page }) => {
   const errors = await open(page, site.url + '/index.html');
   await checkEmergencyUsable(page);

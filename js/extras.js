@@ -265,11 +265,12 @@
         <h2>🏕️ 森林露營小隊・家庭防災應變計畫書</h2>
         <div style="font-size:0.85rem; color:#555; margin-bottom:12px;">列印日期：${new Date().toLocaleDateString('zh-TW')}（建議護貝或折疊放入個人避難包）</div>
         <h3>1. 家庭成員醫療卡</h3>
+        ${mainChars.some(n => isTemplateHealth(getMemberVisual(n))) ? `<div><strong>⚠️ ${TEMPLATE_HEALTH_NOTE}</strong></div>` : ''}
         ${mainChars.map(n => {
           const m = getMemberVisual(n);
           return `<div style="border:1px solid #ccc; padding:8px; border-radius:6px; margin-bottom:6px;">
-            <strong>${escapeHtml(n)}</strong>（血型：${escapeHtml(m.blood || '未填')}｜行動：${escapeHtml(m.mobility || 'self')}）<br>
-            過敏與用藥：${escapeHtml(m.medical || '無')} ｜ 備註：${escapeHtml(m.rallyNote || '無')}
+            <strong>${escapeHtml(n)}</strong>（${m.bloodUnreadable ? HEALTH_UNREADABLE_BLOOD : '血型：' + escapeHtml(m.blood || '未填')}｜行動：${escapeHtml(m.mobility || 'self')}）<br>
+            ${m.medicalUnreadable ? escapeHtml(HEALTH_UNREADABLE_MED) : '過敏與用藥：' + escapeHtml(m.medical || '未填（不代表沒有過敏）')} ｜ 備註：${m.rallyNoteUnreadable ? '讀不出來' : escapeHtml(m.rallyNote || '無')}
           </div>`;
         }).join('')}
         <h3>2. 緊急聯絡網</h3>
@@ -286,31 +287,7 @@
     }
 
 
-    // ================= P2-3: 附近防空／避難設施（OSM）＋ 動物夥伴心情與每日 30 秒小任務 =================
-    async function loadNearbyShelters() {
-      if (!navigator.onLine) { showToast('🟠 查詢公開防空避難設施需要網路連線', 'warn'); return; }
-      const center = userPos || (mapInstance ? mapInstance.getCenter() : { lat: 25.0330, lng: 121.5430 });
-      showToast('🛡️ 查詢周邊防空／緊急避難設施中...');
-      try {
-        const query = `[out:json][timeout:10];(node["amenity"="shelter"](around:1500,${center.lat},${center.lng});node["social_facility"="shelter"](around:1500,${center.lat},${center.lng}););out body 15;`;
-        const res = await fetch('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(query));
-        const data = await res.json();
-        const items = data.elements || [];
-        if (items.length === 0) {
-          showToast('此範圍 OSM 暫無登錄避難設施，建議改查內政部防空避難專區', 'warn');
-          return;
-        }
-        items.forEach(el => {
-          const name = (el.tags && (el.tags.name || el.tags.description)) || '緊急避難設施';
-          if (markersLayer) {
-            L.circleMarker([el.lat, el.lon], { radius: 8, fillColor: '#2A6F97', color: '#fff', weight: 2, fillOpacity: 0.9 })
-              .addTo(markersLayer)
-              .bindPopup(buildPopupEl([{ tag: 'b', text: `🛡️ ${name}` }], { label: '➕ 存為集合點', onClick: () => prefillLocation(String(name), Number(el.lat), Number(el.lon)) }));
-          }
-        });
-        showToast(`✅ 已於地圖標記周邊 ${items.length} 處公開避難設施`, 'success');
-      } catch (e) { showToast('⚠️ 防空避難查詢逾時', 'warn'); }
-    }
+    // ================= P2-3: 動物夥伴心情與每日 30 秒小任務（附近防空／避難設施的 OSM 查詢已移除，改連警政署官方專區）=================
 
 
     const DAILY_QUESTS = [

@@ -5,6 +5,7 @@
   "scripts": {
     "check:assets": "node tests/smoke/check-assets.js",
     "check:load-order": "node tests/smoke/check-load-order.js",
+    "test:gas": "node tests/run-gas-tests.js",
     "smoke": "node tests/smoke/check-assets.js && node tests/smoke/check-load-order.js && playwright test --config tests/smoke/playwright.config.js"
   },
   "devDependencies": {

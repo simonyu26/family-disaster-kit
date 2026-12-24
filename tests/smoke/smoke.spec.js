@@ -580,6 +580,115 @@ test.describe('可撐天數（體檢 B11）', () => {
   });
 });
 
+// 體檢第 8 批：補傳失敗時剛改的內容不從畫面消失（B9）；雲端連不上時新增的物資不遺失（B10）
+// 在頁面裡換掉 fetch 模擬後端（不經 Service Worker、不連外網，WebKit 也一樣）；網址、通行碼、物資都是虛構的（S-08）
+test.describe('同步失敗不遺失（體檢 B9、B10）', () => {
+  const FAKE_GAS = 'https://script.google.com/macros/s/TEST-FAKE-ID/exec';
+  async function setup(page, handler) {
+    const errors = await open(page, site.url + '/index.html');
+    await page.evaluate(({ gas, handler }) => {
+      localStorage.setItem('camp_gas_url', gas); localStorage.setItem('camp_gas_pin', 'TESTPIN99');
+      const item = (row, id, name, qty) => ({ row, id, category: '💧 飲水與糧食', name, status: { '虛構甲': { state: 'ready', qty, exp: '', note: '', spec: '' } } });
+      window.__cloud = { characters: ['虛構甲'], items: [item(2, 'it_a', '礦泉水', '3')] };
+      globalData = JSON.parse(JSON.stringify(window.__cloud)); currentChar = '虛構甲';
+      window.__posts = [];
+      const realFetch = window.fetch;
+      const H = new Function('body', 'cloud', handler);
+      window.fetch = (u, o) => {
+        if (!String(u).startsWith(gas)) return realFetch(u, o);
+        const body = o && o.body ? JSON.parse(o.body) : { action: 'getAll' };
+        window.__posts.push(body);
+        const r = H(body, window.__cloud);
+        if (r === 'FAIL') return Promise.reject(new TypeError('Failed to fetch'));
+        return Promise.resolve(new Response(JSON.stringify(r), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      };
+    }, { gas: FAKE_GAS, handler });
+    return errors;
+  }
+  const READ_OK = `if (body.action === 'getAll') return { ok: true, inventory: JSON.parse(JSON.stringify(cloud)), members: { '虛構甲': { memberType: 'main' } }, locations: [], contacts: [] };`;
+  test('B9：補傳失敗、讀取成功時，剛改的數量仍顯示，佇列保留', async ({ page }) => {
+    const errors = await setup(page, READ_OK + ` return 'FAIL';`);
+    const r = await page.evaluate(async () => {
+      offlineQueue = []; enqueueAction({ action: 'updateItem', row: 2, itemId: 'it_a', itemName: '礦泉水', charName: '虛構甲', state: 'ready', expDate: '', qty: '9', textNote: '', spec: '' });
+      await syncWithServer(true);
+      return { qty: globalData.items.find(i => i.id === 'it_a').status['虛構甲'].qty, queued: offlineQueue.length };
+    });
+    expect(r).toEqual({ qty: '9', queued: 1 });
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('B9：沒有物資 ID 時品名對不上就不疊，避免疊錯列', async ({ page }) => {
+    const errors = await setup(page, READ_OK + ` return 'FAIL';`);
+    const r = await page.evaluate(async () => {
+      window.__cloud.items[0].id = ''; offlineQueue = [];
+      enqueueAction({ action: 'updateItem', row: 2, itemName: '別的物資', charName: '虛構甲', state: 'ready', expDate: '', qty: '9', textNote: '', spec: '' });
+      await syncWithServer(true);
+      return globalData.items[0].status['虛構甲'].qty;
+    });
+    expect(r).toBe('3');
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('B10：連不上雲端時新增物資，存在手機並進補傳，不顯示英文錯誤', async ({ page }) => {
+    const errors = await setup(page, `return 'FAIL';`);
+    await page.evaluate(() => { offlineQueue = []; openAddItemModal(); });
+    await page.fill('#modal-item-name', '虛構口糧');
+    await page.fill('#modal-item-cat', '💧 飲水與糧食');
+    await page.evaluate(() => document.querySelectorAll('#modal-chars-list input').forEach(i => { i.checked = true; }));
+    await page.locator('#item-modal button', { hasText: '儲存' }).click();
+    await expect(page.locator('#toast-container')).toContainText('已存在這支手機');
+    await expect(page.locator('#toast-container')).not.toContainText('Failed');
+    const r = await page.evaluate(() => ({ has: globalData.items.some(i => i.name === '虛構口糧'), q: offlineQueue.map(q => q.action) }));
+    expect(r).toEqual({ has: true, q: ['addItem'] });
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('B10：通行碼被拒時進補傳，但自動補傳不會用錯的碼一直重送', async ({ page }) => {
+    const errors = await setup(page, `return { ok: false, authRequired: true, error: 'PIN' };`);
+    const r = await page.evaluate(async () => {
+      offlineQueue = [];
+      document.getElementById('modal-item-name').value = '虛構罐頭';
+      document.getElementById('modal-item-cat').value = '💧 飲水與糧食';
+      document.getElementById('edit-item-row').value = '';
+      document.getElementById('modal-chars-list').innerHTML = '<input type="checkbox" value="虛構甲" checked>';
+      await saveItemModal();
+      const before = window.__posts.length;
+      await flushOfflineQueue(false);
+      return { queued: offlineQueue.length, resent: window.__posts.length - before, has: globalData.items.some(i => i.name === '虛構罐頭') };
+    });
+    expect(r).toEqual({ queued: 1, resent: 0, has: true });
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  for (const [label, reply] of [['後端忙碌（BUSY）', `return { ok: false, code: 'BUSY', error: 'busy' };`], ['後端出錯但沒有 code（舊版）', `return { ok: false, error: 'Exception: Service timed out' };`]]) {
+    test('B10：' + label + '時也進補傳，不顯示英文', async ({ page }) => {
+      const errors = await setup(page, reply);
+      const r = await page.evaluate(async () => {
+        offlineQueue = [];
+        document.getElementById('modal-item-name').value = '虛構罐頭';
+        document.getElementById('modal-item-cat').value = '💧 飲水與糧食';
+        document.getElementById('edit-item-row').value = '';
+        document.getElementById('modal-chars-list').innerHTML = '<input type="checkbox" value="虛構甲" checked>';
+        await saveItemModal();
+        return { q: offlineQueue.map(q => q.action), has: globalData.items.some(i => i.name === '虛構罐頭') };
+      });
+      expect(r).toEqual({ q: ['addItem'], has: true });
+      await expect(page.locator('#toast-container')).not.toContainText('Exception');
+      expect(errors, errors.join('\n')).toEqual([]);
+    });
+  }
+  test('B10：後端明確說重送也不會成功時，不進補傳，剛填的內容放回視窗', async ({ page }) => {
+    const errors = await setup(page, `return { ok: false, code: 'UNKNOWN_ACTION', error: 'Unknown action' };`);
+    await page.evaluate(() => { offlineQueue = []; openAddItemModal(); });
+    await page.fill('#modal-item-name', '虛構罐頭');
+    await page.fill('#modal-item-cat', '💧 飲水與糧食');
+    await page.evaluate(() => document.querySelectorAll('#modal-chars-list input').forEach(i => { i.checked = true; }));
+    await page.locator('#item-modal button', { hasText: '儲存' }).click();
+    await expect(page.locator('#toast-container')).toContainText('剛填的內容還在');
+    await expect(page.locator('#toast-container')).not.toContainText('Unknown');
+    expect(await page.evaluate(() => offlineQueue.length)).toBe(0);
+    await expect(page.locator('#item-modal')).toHaveClass(/open/);
+    expect(await page.inputValue('#modal-item-name')).toBe('虛構罐頭');
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+});
+
 test('緊急模式：四大卡、報案、求救簡訊、止血帶、閃光、醫療卡、平安 QR、長按結束都能用', async ({ page }) => {
   const errors = await open(page, site.url + '/index.html');
   await checkEmergencyUsable(page);

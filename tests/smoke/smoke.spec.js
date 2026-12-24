@@ -536,6 +536,50 @@ test('緊急模式醫療卡：成員名字是白字、16px 以上', async ({ pag
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
+// 體檢第 7 批 B11：可撐天數只看品名判斷規格，判斷不出就不算；0 就是 0；按 +／− 不弄丟單位
+test.describe('可撐天數（體檢 B11）', () => {
+  test('品名判斷：餅乾、罐頭不算飲水，防水、濾水、淨水不算，水才算', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html');
+    const r = await page.evaluate(() => {
+      const cat = '💧 飲水與糧食';
+      const t = n => { const d = resolveItemSpec('', { category: cat, name: n }); return d ? d.type + (d.ml || d.kcal || d.liters || d.uses) : null; };
+      return { 餅乾: t('餅乾'), 罐頭: t('鮪魚罐頭'), 開罐器: t('開罐器'), 手電筒: t('防水手電筒'), 防水袋: t('防水袋'), 礦泉水2L: t('礦泉水 2L'), 水: t('水'), 濾水壺: t('濾水壺'), 淨水錠: t('淨水錠'), 生活水: t('儲水桶'), 次氯酸: t('次氯酸水') };
+    });
+    expect(r).toEqual({ 餅乾: 'food700', 罐頭: 'food700', 開罐器: null, 手電筒: null, 防水袋: null, 礦泉水2L: 'drink2000', 水: 'drink600', 濾水壺: null, 淨水錠: null, 生活水: 'util10', 次氯酸: null });
+    // 災防顧問：這些不是飲水、不是家人的糧食，每個排除詞各驗一次
+    const notCounted = await page.evaluate(() => ['水壺', '保溫水瓶', '水杯', '開水壺', '飲水機', '寵物罐頭', '狗糧', '貓罐頭', '飼料', '飯盒', '飯匙', '餐具', '麵粉'].filter(n => resolveItemSpec('', { category: '💧 飲水與糧食', name: n })));
+    expect(notCounted).toEqual([]);
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('數量 0 不算、空白也不算並標示；分類是糧食但判斷不出就標「請選規格」', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html');
+    const r = await page.evaluate(() => {
+      const mk = (name, qty) => ({ row: Math.random(), category: '💧 飲水與糧食', name, status: { '虛構甲': { state: 'ready', qty, exp: '', note: '', spec: '' } } });
+      globalData = { characters: ['虛構甲'], items: [mk('餅乾', '10'), mk('礦泉水', '0'), mk('開罐器', '1'), mk('飲用水', '')] };
+      const tot = calcPackSupplyTotals(['虛構甲']);
+      return { tot, hints: globalData.items.map(i => supplyCountHint(i, i.status['虛構甲'])) };
+    });
+    expect(r.tot.drinkMl).toBe(0); // 0 瓶礦泉水、沒填數量的飲用水都不算（災防顧問：沒填不等於有 1 份）
+    expect(r.tot.foodKcal).toBe(7000);
+    expect(r.hints).toEqual(['', '', '未算入天數（是水或糧食請選規格）', '數量未填，未算入天數']);
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('按 +／−：「18瓶」變「19瓶」；「1.5L 12瓶」不自動改；按到 0 存「0」', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html');
+    const r = await page.evaluate(() => {
+      localStorage.removeItem('camp_gas_url');
+      const mk = (row, qty) => ({ row, category: '💧 飲水與糧食', name: '礦泉水', status: { '虛構甲': { state: 'ready', qty, exp: '', note: '', spec: '' } } });
+      globalData = { characters: ['虛構甲'], items: [mk(1, '18瓶'), mk(2, '1.5L 12瓶'), mk(3, '1')] };
+      currentChar = '虛構甲';
+      stepQty(1, '虛構甲', 1); stepQty(3, '虛構甲', -1); stepQty(2, '虛構甲', 1);
+      return globalData.items.map(i => i.status['虛構甲'].qty);
+    });
+    expect(r).toEqual(['19瓶', '1.5L 12瓶', '0']);
+    await expect(page.locator('#toast-container')).toContainText('好幾個數字');
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+});
+
 test('緊急模式：四大卡、報案、求救簡訊、止血帶、閃光、醫療卡、平安 QR、長按結束都能用', async ({ page }) => {
   const errors = await open(page, site.url + '/index.html');
   await checkEmergencyUsable(page);

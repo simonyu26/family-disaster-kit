@@ -355,6 +355,7 @@
       background: #FFF; border: 2px solid #D1BF9A; border-radius: 12px;
       padding: 10px 12px; font-size: 0.82rem; line-height: 1.5;
     }
+    .id-card-name-line { display: flex; align-items: center; gap: 6px; font-size: 0.95rem; font-weight: 800; color: var(--primary-dark); flex-wrap: wrap; }
     .id-card-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dashed #E6DEC9; padding-bottom: 6px; margin-bottom: 6px; }
 
 
@@ -566,6 +567,8 @@
     body.emergency-mode .nav-item.active { color: #FFD60A !important; }
     body.emergency-mode .tl-item { background: #1A1A1A !important; color: #FFFFFF !important; border: 1px solid #444; font-size: 0.94rem !important; }
     body.emergency-mode .id-card { background: #111111 !important; color: #FFFFFF !important; border: 1px solid #FFD60A !important; }
+    /* 緊急模式黑底：名字原本是深綠字看不見，改白字、16px 以上（災防顧問 PR 115 追記，A-05） */
+    body.emergency-mode .id-card-name-line { color: var(--em-text); font-size: 18px; }
 
 
     /* P0-3: 止血帶計時與螢幕 SOS 閃爍 */

@@ -520,6 +520,22 @@ test.describe('健康資料（工項 80）', () => {
   });
 });
 
+// 緊急模式黑底的醫療卡：成員名字要看得見（白字、16px 以上；災防顧問 PR 115 追記）
+test('緊急模式醫療卡：成員名字是白字、16px 以上', async ({ page }) => {
+  const errors = await open(page, site.url + '/index.html');
+  await page.evaluate(() => {
+    globalData = { characters: ['虛構甲'], items: [] }; localHealthMap = {};
+    membersMap = { '虛構甲': { avatar: '🧑', buddy: '🐾', memberType: 'main', mobility: 'self' } };
+    toggleEmergencyMode();
+  });
+  await page.locator('.sos-triage-btn', { hasText: '4. 醫療卡' }).click();
+  await page.evaluate(() => renderFamilyIdCards());
+  const st = await page.locator('#family-idcards-box .id-card-name-line').first().evaluate(el => { const c = getComputedStyle(el); return { color: c.color, size: parseFloat(c.fontSize) }; });
+  expect(st.color).toBe('rgb(255, 255, 255)');
+  expect(st.size).toBeGreaterThanOrEqual(16);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
 test('緊急模式：四大卡、報案、求救簡訊、止血帶、閃光、醫療卡、平安 QR、長按結束都能用', async ({ page }) => {
   const errors = await open(page, site.url + '/index.html');
   await checkEmergencyUsable(page);

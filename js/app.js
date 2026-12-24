@@ -369,7 +369,9 @@
     }
 
     const ADD_ITEM_QUEUED_MSG = '🟠 連線不穩，已存在這支手機，連線後會補傳';
-    const ADD_ITEM_REJECTED_MSG = '❌ 沒有新增成功，請稍後再試一次。';
+    const ADD_ITEM_REJECTED_MSG = '❌ 沒有新增成功，剛填的內容還在，請確認後再按一次儲存。';
+    // 後端 addItem 本身不回 code；舊版後端不認得這個動作時回 UNKNOWN_ACTION，重送也不會成功（工程顧問 2026-12-25 核對 gas/Code.gs）
+    const ADD_ITEM_NO_RETRY_CODES = ['UNKNOWN_ACTION'];
     // 後端確定不會寫入的物資更新（重送也一樣），不放進離線佇列（② #31，後端 PR 13）
     // ITEM_NOT_FOUND、ITEM_MOVED：物資穩定 ID（② #26，後端 PR 28）
     const SYNC_SKIP_CODES = ['INVALID_ROW', 'UNKNOWN_MEMBER', 'ITEM_NOT_FOUND', 'ITEM_MOVED'];
@@ -1323,9 +1325,17 @@
           renderParty(); renderInventory();
           showToast('✅ 已新增物資：' + name, 'success');
         } catch (err) {
-          // 後端有回應但拒絕（不是通行碼）：不進補傳，白話說沒成功（U-03）
-          if (err && err.data && err.code !== 'AUTH') { showToast(ADD_ITEM_REJECTED_MSG, 'error'); return; }
-          // 連不上、逾時、通行碼被拒：存在這支手機、進補傳（體檢 B10）。payload 已有 reqId，萬一後端其實寫到了，重送會被判成重複。
+          // 只有後端明確說「重送也不會成功」的才不進補傳；白話說沒成功（U-03），並把剛填的內容放回視窗，不讓使用者重打
+          if (err && ADD_ITEM_NO_RETRY_CODES.includes(err.code)) {
+            showToast(ADD_ITEM_REJECTED_MSG, 'error');
+            openAddItemModal();
+            document.getElementById('modal-item-name').value = name;
+            document.getElementById('modal-item-cat').value = cat;
+            document.querySelectorAll('#modal-chars-list input').forEach(el => { el.checked = targets.includes(el.value); });
+            return;
+          }
+          // 其他一律存在這支手機、進補傳（體檢 B10）：連不上、逾時、通行碼被拒、後端忙碌或出錯（含沒有 code 的舊版錯誤，工程顧問）。
+          // payload 已有 reqId，萬一後端其實寫到了，重送會被判成重複。
           // 通行碼被拒時補傳會自動停下，等使用者改通行碼或手動按同步才再送（runOfflineFlush），不會一直用錯的碼重試。
           addLocally();
           writeFailToast(err, ADD_ITEM_QUEUED_MSG);

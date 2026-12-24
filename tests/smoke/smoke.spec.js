@@ -656,20 +656,35 @@ test.describe('同步失敗不遺失（體檢 B9、B10）', () => {
     expect(r).toEqual({ queued: 1, resent: 0, has: true });
     expect(errors, errors.join('\n')).toEqual([]);
   });
-  test('B10：後端有回應但拒絕時，不進補傳，用白話說沒成功', async ({ page }) => {
-    const errors = await setup(page, `return { ok: false, code: 'BAD_INPUT', error: 'Invalid category' };`);
-    const r = await page.evaluate(async () => {
-      offlineQueue = [];
-      document.getElementById('modal-item-name').value = '虛構罐頭';
-      document.getElementById('modal-item-cat').value = '💧 飲水與糧食';
-      document.getElementById('edit-item-row').value = '';
-      document.getElementById('modal-chars-list').innerHTML = '<input type="checkbox" value="虛構甲" checked>';
-      await saveItemModal();
-      return offlineQueue.length;
+  for (const [label, reply] of [['後端忙碌（BUSY）', `return { ok: false, code: 'BUSY', error: 'busy' };`], ['後端出錯但沒有 code（舊版）', `return { ok: false, error: 'Exception: Service timed out' };`]]) {
+    test('B10：' + label + '時也進補傳，不顯示英文', async ({ page }) => {
+      const errors = await setup(page, reply);
+      const r = await page.evaluate(async () => {
+        offlineQueue = [];
+        document.getElementById('modal-item-name').value = '虛構罐頭';
+        document.getElementById('modal-item-cat').value = '💧 飲水與糧食';
+        document.getElementById('edit-item-row').value = '';
+        document.getElementById('modal-chars-list').innerHTML = '<input type="checkbox" value="虛構甲" checked>';
+        await saveItemModal();
+        return { q: offlineQueue.map(q => q.action), has: globalData.items.some(i => i.name === '虛構罐頭') };
+      });
+      expect(r).toEqual({ q: ['addItem'], has: true });
+      await expect(page.locator('#toast-container')).not.toContainText('Exception');
+      expect(errors, errors.join('\n')).toEqual([]);
     });
-    expect(r).toBe(0);
-    await expect(page.locator('#toast-container')).toContainText('沒有新增成功');
-    await expect(page.locator('#toast-container')).not.toContainText('Invalid');
+  }
+  test('B10：後端明確說重送也不會成功時，不進補傳，剛填的內容放回視窗', async ({ page }) => {
+    const errors = await setup(page, `return { ok: false, code: 'UNKNOWN_ACTION', error: 'Unknown action' };`);
+    await page.evaluate(() => { offlineQueue = []; openAddItemModal(); });
+    await page.fill('#modal-item-name', '虛構罐頭');
+    await page.fill('#modal-item-cat', '💧 飲水與糧食');
+    await page.evaluate(() => document.querySelectorAll('#modal-chars-list input').forEach(i => { i.checked = true; }));
+    await page.locator('#item-modal button', { hasText: '儲存' }).click();
+    await expect(page.locator('#toast-container')).toContainText('剛填的內容還在');
+    await expect(page.locator('#toast-container')).not.toContainText('Unknown');
+    expect(await page.evaluate(() => offlineQueue.length)).toBe(0);
+    await expect(page.locator('#item-modal')).toHaveClass(/open/);
+    expect(await page.inputValue('#modal-item-name')).toBe('虛構罐頭');
     expect(errors, errors.join('\n')).toEqual([]);
   });
 });

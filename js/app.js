@@ -179,6 +179,7 @@
 
 
         globalData = json.inventory;
+        overlayPendingQueue(); // 補傳還沒成功的修改疊回畫面，不會看起來像不見了（體檢 B9）
         setSnapshotsData(json.snapshots);
         membersMap = json.members || {};
         locationsData = json.locations || [];
@@ -203,6 +204,29 @@
       } catch (err) {
         if (manual) showToast('❌ 同步失敗：' + err.message, 'error');
       }
+    }
+
+
+    // 雲端讀回來的資料蓋掉本機後，把佇列裡還沒送到的物資修改疊回去（體檢 B9）。佇列本身不動，之後照常補傳。
+    // 只疊佇列裡真的有帶的欄位；沒有物資 ID 時用列號＋品名核對，品名對不上就不疊（寧可不顯示也不疊錯列，工程顧問）。
+    const QUEUE_FIELD_MAP = { state: 'state', expDate: 'exp', qty: 'qty', textNote: 'note', spec: 'spec' };
+    function overlayPendingQueue() {
+      if (!globalData || !Array.isArray(globalData.items) || !offlineQueue.length) return;
+      offlineQueue.forEach(q => {
+        if (q.action === 'updateItem') {
+          const it = q.itemId ? globalData.items.find(i => i.id === q.itemId) : globalData.items.find(i => i.row === q.row && i.name === q.itemName);
+          if (!it || !it.status || !it.status[q.charName]) return;
+          const st = it.status[q.charName];
+          Object.keys(QUEUE_FIELD_MAP).forEach(k => { if (q[k] !== undefined) st[QUEUE_FIELD_MAP[k]] = q[k]; });
+        } else if (q.action === 'addItem') {
+          if (globalData.items.some(i => i.name === q.itemName && i.category === q.category)) return; // 雲端已經有了
+          const statusObj = {};
+          (globalData.characters || []).forEach(c => {
+            statusObj[c] = { state: (q.requiredChars || []).includes(c) ? 'missing' : 'na', exp: '', qty: '', note: '' };
+          });
+          globalData.items.push({ row: Date.now() + Math.random(), category: q.category, name: q.itemName, status: statusObj });
+        }
+      });
     }
 
 
@@ -344,6 +368,8 @@
       return json;
     }
 
+    const ADD_ITEM_QUEUED_MSG = '🟠 連線不穩，已存在這支手機，連線後會補傳';
+    const ADD_ITEM_REJECTED_MSG = '❌ 沒有新增成功，請稍後再試一次。';
     // 後端確定不會寫入的物資更新（重送也一樣），不放進離線佇列（② #31，後端 PR 13）
     // ITEM_NOT_FOUND、ITEM_MOVED：物資穩定 ID（② #26，後端 PR 28）
     const SYNC_SKIP_CODES = ['INVALID_ROW', 'UNKNOWN_MEMBER', 'ITEM_NOT_FOUND', 'ITEM_MOVED'];
@@ -1273,7 +1299,7 @@
 
         // 本機模式（沒設雲端）不論有沒有網路都存在這支手機，和離線一樣進補傳佇列；之後設定雲端、按同步就會送出（工項 66）
         const localOnly = !getGasUrl();
-        if (localOnly || !navigator.onLine) {
+        const addLocally = () => {
           const statusObj = {};
           globalData.characters.forEach(c => {
             statusObj[c] = { state: targets.includes(c) ? 'missing' : 'na', exp: '', qty: '', note: '' };
@@ -1282,6 +1308,9 @@
           localStorage.setItem(STORAGE_KEYS.DATA, JSON.stringify(globalData));
           enqueueAction(payload);
           renderParty(); renderInventory();
+        };
+        if (localOnly || !navigator.onLine) {
+          addLocally();
           if (localOnly) showToast('✅ 已新增物資：' + name + '（存在這支手機）', 'success');
           else showToast('🟠 已離線新增，連線後將同步', 'warn');
           return;
@@ -1293,7 +1322,14 @@
           localStorage.setItem(STORAGE_KEYS.DATA, JSON.stringify(globalData));
           renderParty(); renderInventory();
           showToast('✅ 已新增物資：' + name, 'success');
-        } catch (err) { showToast('❌ 新增失敗：' + err.message, 'error'); }
+        } catch (err) {
+          // 後端有回應但拒絕（不是通行碼）：不進補傳，白話說沒成功（U-03）
+          if (err && err.data && err.code !== 'AUTH') { showToast(ADD_ITEM_REJECTED_MSG, 'error'); return; }
+          // 連不上、逾時、通行碼被拒：存在這支手機、進補傳（體檢 B10）。payload 已有 reqId，萬一後端其實寫到了，重送會被判成重複。
+          // 通行碼被拒時補傳會自動停下，等使用者改通行碼或手動按同步才再送（runOfflineFlush），不會一直用錯的碼重試。
+          addLocally();
+          writeFailToast(err, ADD_ITEM_QUEUED_MSG);
+        }
       } else {
         if (!navigator.onLine) { showToast('🟠 編輯物資需於連線狀態執行', 'warn'); return; }
         const { item, oldName } = getEditModalItem();

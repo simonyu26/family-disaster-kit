@@ -919,6 +919,8 @@
     .em-aed-dir { flex: 1; min-width: 0; font-size: 20px; font-weight: 800; line-height: 1.3; color: var(--danger); font-variant-numeric: tabular-nums; }
     .em-aed-row2 .em-nav-btn { flex-shrink: 0; }
     body.emergency-mode .em-aed-dir { color: var(--em-text); }
+    .em-aed-nogps { margin-bottom: 6px; font-weight: 700; color: var(--text); line-height: 1.5; }
+    body.emergency-mode .em-aed-nogps { font-size: 16px; color: var(--em-amber); }
     /* 緊急模式地圖頁的避難點清單：原本白字配和紙白底看不見（美術顧問 P1，2026-11-20） */
     body.emergency-mode .loc-list-head, body.emergency-mode .loc-list-head #tile-cache-count { color: var(--em-text) !important; font-size: 16px !important; }
     body.emergency-mode #locations-list .loc-card { background: var(--em-card); border: 2px solid var(--em-line); color: var(--em-text); }

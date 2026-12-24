@@ -131,9 +131,9 @@
             .addTo(aedLayer)
             .bindPopup(buildPopupEl([{ tag: 'b', text: `❤️ ${aed.name}` }, { text: aed.place || '' }, { tag: 'small', text: aed.addr || '' }]));
         }
-        const refPos = srcLoc ? { lat: srcLoc.lat, lng: srcLoc.lng } : (userPos || (mapInstance ? mapInstance.getCenter() : { lat: 25.0330, lng: 121.5430 }));
-        const d = Math.round(calcDistanceMeters(refPos.lat, refPos.lng, aed.lat, aed.lng));
-        const bearing = calcBearingText(refPos.lat, refPos.lng, aed.lat, aed.lng);
+        // 參考點：選了某個地點就用那個地點；選「目前位置」但還沒定位，就不顯示距離（工項 78，不再用寫死的座標）
+        const refPos = srcLoc ? { lat: srcLoc.lat, lng: srcLoc.lng } : userPos;
+        const distText = refPos ? `${calcBearingText(refPos.lat, refPos.lng, aed.lat, aed.lng)}<br>${Math.round(calcDistanceMeters(refPos.lat, refPos.lng, aed.lat, aed.lng))} 公尺` : '未定位';
         return `
           <div class="loc-card" style="border-color:#F7E3DC;">
             <div style="flex:1; cursor:pointer;" data-act="focus-loc" data-lat="${Number(aed.lat)}" data-lng="${Number(aed.lng)}">
@@ -141,7 +141,7 @@
               <div style="font-size:0.76rem; color:var(--text); margin-top:2px;">放置點：${escapeHtml(aed.place || '詳見現場標示')}</div>
               <div style="font-size:0.72rem; color:var(--text-muted);">${escapeHtml(aed.addr || '')}</div>
             </div>
-            <div class="loc-dist">${bearing}<br>${d} 公尺</div>
+            <div class="loc-dist">${distText}</div>
             <button class="btn btn-danger" style="padding:5px 8px; font-size:0.75rem;" data-act="route" data-lat="${Number(aed.lat)}" data-lng="${Number(aed.lng)}" data-name="${escapeHtml(aed.name)}">🚶 路線</button>
           </div>
         `;
@@ -155,8 +155,15 @@
         renderSosInlineAeds(); renderAedLocations(); // 緊急頁清單先畫，地圖程式庫沒載入也看得到
         return;
       }
-      const center = userPos || (mapInstance ? mapInstance.getCenter() : { lat: 25.0330, lng: 121.5430 });
-      if (manual) emNotify('正在找附近的 AED…');
+      // 沒有定位也沒有集合點：不查、不覆蓋已存的 AED（工項 78，D-01）
+      const ref = aedReference();
+      if (!ref) {
+        if (manual) emNotify(aedNoGpsText(null), 'warn');
+        renderSosInlineAeds(); renderAedLocations();
+        return;
+      }
+      const center = { lat: roundCoord(ref.lat), lng: roundCoord(ref.lng) };
+      if (manual) emNotify(ref.gps ? '正在找附近的 AED…' : `還沒取得位置，正在找「${ref.name}」附近的 AED…`);
 
 
       // 優先透過 GAS 代理查詢衛福部全國 AED 開放資料
@@ -421,18 +428,24 @@
       const btn = document.getElementById('btn-download-tiles'), progEl = document.getElementById('tile-progress');
       btn.disabled = true; progEl.style.display = 'block';
       const cache = await caches.open('disaster-map-tiles-v1');
-      let done = 0;
+      let done = 0, tileFail = 0;
       for (let i = 0; i < urls.length; i += 6) {
         await Promise.all(urls.slice(i, i + 6).map(async (u) => {
-          try { if (!(await cache.match(u))) { const res = await fetch(u); if (res.ok) await cache.put(u, res); } } catch (e) {}
+          try { if (!(await cache.match(u))) { const res = await fetch(u); if (res.ok) await cache.put(u, res); else tileFail++; } } catch (e) { tileFail++; }
           done++;
         }));
         progEl.innerText = `📥 下載離線地圖中：${done} / ${urls.length} 張 (${Math.round((done / urls.length) * 100)}%)`;
       }
       btn.disabled = false;
-      progEl.innerText = '✅ 已完成區域離線地圖快取！';
       updateTileCacheCount();
-      showToast('✅ 離線地圖下載完成', 'success');
+      if (tileFail) {
+        const msg = `⚠️ 有 ${tileFail} 張地圖沒下載到，請在網路穩定時再按一次。`;
+        progEl.innerText = msg;
+        showToast(msg, 'warn', { sticky: true });
+      } else {
+        progEl.innerText = '✅ 已完成區域離線地圖快取！';
+        showToast('✅ 離線地圖下載完成', 'success');
+      }
     }
 
 

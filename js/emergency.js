@@ -313,6 +313,7 @@
 
     // 所有定位都經過這裡，一併記下取得時間與誤差，求救簡訊才寫得出「幾點定位、誤差多少」（工程顧問開工諮詢必改）
     function setUserPos(pos) {
+      const prev = userPos;
       let ts = Number(pos && pos.timestamp);
       if (ts > Date.now() + 60000) ts = Date.now(); // 少數手機回傳的時間比現在晚很多，改用手機時間（工程顧問）
       userPos = {
@@ -322,6 +323,11 @@
         ts: ts > 0 ? ts : null,
         time: new Date(ts > 0 ? ts : Date.now()).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
       };
+      // 第一次定到位，或移動超過 20 公尺：AED 清單用新位置重算距離（工項 78）
+      if (!prev || calcDistanceMeters(prev.lat, prev.lng, userPos.lat, userPos.lng) > 20) {
+        try { renderSosInlineAeds(); } catch (e) {}
+        callOptional('renderAedLocations');
+      }
       return userPos;
     }
 
@@ -467,27 +473,38 @@
     }
 
 
+    // AED 清單的參考點（工項 78，D-01）：有定位用定位；沒有就用第一個集合點（Plan A／B），但不顯示距離與方向；
+    // 兩者都沒有就不排序、不查詢。不再用寫死的座標。說明文字依災防顧問 2026-12-23 定稿。
+    function aedReference() {
+      if (userPos) return { lat: userPos.lat, lng: userPos.lng, gps: true };
+      const loc = (locationsData || []).find(l => /集合點/.test(String(l.type || '')) && isFinite(l.lat) && isFinite(l.lng));
+      return loc ? { lat: Number(loc.lat), lng: Number(loc.lng), gps: false, name: loc.name } : null;
+    }
+    function aedNoGpsText(ref) {
+      return ref ? `還沒取得位置。下面是「${ref.name}」附近的 AED；如果你不在那裡，請開啟定位再按更新。` : '還沒取得位置，無法排出最近的 AED。請開啟定位再按更新。';
+    }
+
+
     function renderSosInlineAeds() {
       const box = document.getElementById('sos-inline-aed-box');
       if (!box) return;
-      const refPos = userPos || (locationsData && locationsData[0] ? { lat: locationsData[0].lat, lng: locationsData[0].lng } : { lat: 25.0330, lng: 121.5430 });
+      const ref = aedReference();
       const pool = (aedsData && aedsData.length > 0) ? aedsData : Object.values(aedsByLocCache || {}).flat();
       if (!pool || pool.length === 0) {
         box.innerHTML = '<div style="color:var(--text-muted);">尚無快取之 AED 資料，請點右上角「🔁 更新」或平時先於地圖預載離線包。</div>';
         return;
       }
-      const sorted = pool.map(a => ({
-        ...a,
-        d: Math.round(calcDistanceMeters(refPos.lat, refPos.lng, a.lat, a.lng)),
-        brng: calcBearingText(refPos.lat, refPos.lng, a.lat, a.lng)
-      })).sort((x, y) => x.d - y.d).slice(0, 3);
+      const list = ref
+        ? pool.map(a => ({ ...a, d: Math.round(calcDistanceMeters(ref.lat, ref.lng, a.lat, a.lng)), brng: calcBearingText(ref.lat, ref.lng, a.lat, a.lng) })).sort((x, y) => x.d - y.d).slice(0, 3)
+        : pool.slice(0, 3);
+      const note = (ref && ref.gps) ? '' : `<div class="em-aed-nogps">${escapeHtml(aedNoGpsText(ref))}</div>`;
 
 
-      box.innerHTML = sorted.map((a, idx) => `
+      box.innerHTML = note + list.map((a, idx) => `
         <div class="em-aed-item">
           <div class="em-aed-name"><strong>${idx + 1}. ${escapeHtml(a.name)}</strong> <span class="em-aed-place">(${escapeHtml(a.place || '現場標示')})</span></div>
           <div class="em-aed-row2">
-            <span class="em-aed-dir">${escapeHtml(a.brng)} ${Number(a.d)}m</span>
+            ${(ref && ref.gps) ? `<span class="em-aed-dir">${escapeHtml(a.brng)} ${Number(a.d)}m</span>` : ''}
             <button class="em-nav-btn" onclick="openAedNavigation(${Number(a.lat)}, ${Number(a.lng)})">導航（開地圖）</button>
           </div>
         </div>

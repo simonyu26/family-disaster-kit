@@ -296,10 +296,11 @@
     // 沒選規格時只看品名、不看分類：分類「💧 飲水與糧食」本身有「水」，會把餅乾、罐頭都算成飲水（體檢 B11）。
     // 判斷不出來就回 null，不算進天數（寧可少算，D-01）；關鍵字表送災防顧問看過。
     const SPEC_NAME_TOILET_RE = /凝固劑|便袋|簡易馬桶/;
-    const SPEC_NAME_UTIL_RE = /生活水|生活用水|儲水桶|儲水袋|次氯酸|清潔水/;
+    const SPEC_NAME_UTIL_RE = /生活水|生活用水|儲水桶|儲水袋|清潔水/;
     const SPEC_NAME_FOOD_RE = /口糧|乾糧|泡麵|麵|飯|罐頭|餅乾|能量棒|巧克力|調理包|糧/;
     const SPEC_NAME_DRINK_RE = /飲用水|礦泉水|瓶裝水|開水|純水|蒸餾水|包裝水|飲水/;
-    const SPEC_NAME_NOT_DRINK_RE = /防水|濾水|淨水|濕紙巾|乾洗手|藥水|雙氧水|食鹽水|膠水|水桶/;
+    const SPEC_NAME_NOT_DRINK_RE = /防水|濾水|淨水|濕紙巾|乾洗手|藥水|雙氧水|食鹽水|膠水|水桶|水壺|水瓶|水杯|飲水機/;
+    const SPEC_NAME_NOT_FOOD_RE = /寵物|狗|貓|飼料|飯盒|飯匙|餐具|麵粉/; // 狗糧、飯盒不是家人的糧食（災防顧問）
     function resolveItemSpec(specCode, item) {
       if (specCode && SPEC_DEFS[specCode]) return SPEC_DEFS[specCode];
       const text = String((item && item.name) || '').trim().toLowerCase();
@@ -311,7 +312,7 @@
         if (/1\.5l|1500/.test(text)) return SPEC_DEFS.drink_1500ml;
         return SPEC_DEFS.drink_600ml;
       }
-      if (SPEC_NAME_FOOD_RE.test(text)) {
+      if (SPEC_NAME_FOOD_RE.test(text) && !SPEC_NAME_NOT_FOOD_RE.test(text)) {
         if (/一日|三餐|2100/.test(text)) return SPEC_DEFS.food_2100kcal;
         if (/チョコ|巧克力|能量棒|糖|點心/.test(text)) return SPEC_DEFS.food_300kcal;
         return SPEC_DEFS.food_700kcal;
@@ -343,17 +344,17 @@
     }
 
 
-    // 空白照舊當 1 份（舊資料只勾「有」沒填數量），物資列會標「數量未填，以 1 份計」；明寫 0 就是 0（體檢 B11）
+    // 沒填數量不等於有 1 份：空白不算進天數，物資列標「數量未填，未算入天數」；明寫 0 就是 0（體檢 B11，災防顧問）
     function parseQtyNumber(qtyStr) {
-      if (qtyStr === undefined || qtyStr === null || String(qtyStr).trim() === '') return 1;
+      if (qtyStr === undefined || qtyStr === null || String(qtyStr).trim() === '') return 0;
       const m = String(qtyStr).match(/\d+(\.\d+)?/);
       const v = m ? parseFloat(m[0]) : 1;
       if (isNaN(v) || v < 0) return 1;
       return v;
     }
     // 物資列的天數提示：分類是飲水或糧食、卻判斷不出規格 → 沒算進天數；有算進天數但數量空白 → 以 1 份計
-    const SPEC_UNCOUNTED_HINT = '未算入天數，請選規格';
-    const QTY_BLANK_HINT = '數量未填，以 1 份計';
+    const SPEC_UNCOUNTED_HINT = '未算入天數（是水或糧食請選規格）';
+    const QTY_BLANK_HINT = '數量未填，未算入天數';
     function supplyCountHint(item, st) {
       if (!st || st.state !== 'ready') return '';
       const def = resolveItemSpec(st.spec, item);

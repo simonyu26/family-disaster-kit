@@ -269,8 +269,8 @@
         ${mainChars.map(n => {
           const m = getMemberVisual(n);
           return `<div style="border:1px solid #ccc; padding:8px; border-radius:6px; margin-bottom:6px;">
-            <strong>${escapeHtml(n)}</strong>（血型：${escapeHtml(m.blood || '未填')}｜行動：${escapeHtml(m.mobility || 'self')}）<br>
-            過敏與用藥：${escapeHtml(m.medical || '未填（不代表沒有過敏）')} ｜ 備註：${escapeHtml(m.rallyNote || '無')}
+            <strong>${escapeHtml(n)}</strong>（${m.bloodUnreadable ? HEALTH_UNREADABLE_BLOOD : '血型：' + escapeHtml(m.blood || '未填')}｜行動：${escapeHtml(m.mobility || 'self')}）<br>
+            ${m.medicalUnreadable ? escapeHtml(HEALTH_UNREADABLE_MED) : '過敏與用藥：' + escapeHtml(m.medical || '未填（不代表沒有過敏）')} ｜ 備註：${m.rallyNoteUnreadable ? '讀不出來' : escapeHtml(m.rallyNote || '無')}
           </div>`;
         }).join('')}
         <h3>2. 緊急聯絡網</h3>

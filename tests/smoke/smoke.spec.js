@@ -427,6 +427,99 @@ test.describe('打不開的情況（工項 79）', () => {
   });
 });
 
+// 工項 80：健康資料不被清空、改名失敗不遺失、讀不出來時明說（GAS 網址、通行碼、成員都是虛構的，S-08）
+test.describe('健康資料（工項 80）', () => {
+  const FAKE_GAS = 'https://script.google.com/macros/s/TEST-FAKE-ID/exec';
+  // 在頁面裡換掉 fetch 攔後端請求：不經 Service Worker、不連外網，WebKit 也一樣（mode：'ok' 成功、'fail' 連線失敗）
+  async function setup(page, mode) {
+    const errors = await open(page, site.url + '/index.html');
+    await page.evaluate(({ gas, mode }) => {
+      localStorage.setItem('camp_gas_url', gas); localStorage.setItem('camp_gas_pin', 'TESTPIN99');
+      globalData = { characters: ['虛構甲'], items: [] }; membersMap = { '虛構甲': { avatar: '🧑', buddy: '🐾', memberType: 'main', mobility: 'self' } };
+      localHealthMap = { '虛構甲': { blood: 'A型', medical: '對花生過敏', rallyNote: '' } };
+      window.__gasPosts = [];
+      const realFetch = window.fetch;
+      window.fetch = (u, o) => {
+        if (!String(u).startsWith(gas)) return realFetch(u, o);
+        try { window.__gasPosts.push(JSON.parse((o && o.body) || '{}')); } catch (e) { window.__gasPosts.push({}); }
+        if (mode === 'fail') return Promise.reject(new TypeError('Failed to fetch'));
+        return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      };
+    }, { gas: FAKE_GAS, mode });
+    return { errors, posts: () => page.evaluate(() => window.__gasPosts) };
+  }
+  async function editMember(page, newName) {
+    await page.evaluate(() => openMemberModal('虛構甲'));
+    if (newName) await page.fill('#member-name-input', newName);
+    await page.locator('#member-modal button', { hasText: '儲存' }).click();
+    await page.waitForTimeout(500);
+  }
+  test('沒勾同步：編輯成員不送血型、過敏、備註、緊急聯絡欄', async ({ page }) => {
+    const { errors, posts } = await setup(page, 'ok');
+    await page.evaluate(() => localStorage.removeItem(STORAGE_KEYS.SYNC_HEALTH));
+    await editMember(page);
+    const up = (await posts()).find(p => p.action === 'updateMember');
+    expect(up).toBeTruthy();
+    for (const k of ['blood', 'medical', 'rallyNote', 'iceContact']) expect(Object.keys(up)).not.toContain(k);
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('有勾同步：健康欄位照舊用 ENC: 送出（第 1 步不寫 ENC2）', async ({ page }) => {
+    const { errors, posts } = await setup(page, 'ok');
+    await page.evaluate(() => localStorage.setItem(STORAGE_KEYS.SYNC_HEALTH, '1'));
+    await editMember(page);
+    const up = (await posts()).find(p => p.action === 'updateMember');
+    expect(up.medical.startsWith('ENC:')).toBe(true);
+    expect(Object.keys(up)).not.toContain('iceContact');
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('改名時雲端失敗：醫療卡上的過敏資料還在', async ({ page }) => {
+    const { errors } = await setup(page, 'fail');
+    await editMember(page, '虛構乙');
+    const kept = await page.evaluate(() => localHealthMap['虛構甲'] && localHealthMap['虛構甲'].medical);
+    expect(kept).toBe('對花生過敏');
+    await page.evaluate(() => renderFamilyIdCards());
+    await expect(page.locator('#family-idcards-box')).toContainText('對花生過敏');
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('ENC2：正確的碼還原，錯的碼判定讀不出來（與後端同一組測試例）', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html');
+    const r = await page.evaluate(() => ['penicillin', 'O型', '對花生過敏 🥜', ''].map(x => {
+      const enc = encodeEnc2(x, '1234');
+      return { x, ok: decodeHealthField(enc, '1234'), w1: decodeHealthField(enc, '5678'), w2: decodeHealthField(enc, '12345') };
+    }));
+    for (const c of r) {
+      expect(c.ok).toEqual({ text: c.x, unreadable: false });
+      expect(c.w1.unreadable, c.x + ' 用 5678').toBe(true);
+      expect(c.w2.unreadable, c.x + ' 用 12345').toBe(true);
+    }
+    // 固定的對照值，後端測試用同一個字串核對兩邊格式一致
+    expect(await page.evaluate(() => encodeEnc2('penicillin', '1234'))).toBe('ENC2:CQRXDVAHVgRBV11dUltfWFhc');
+    expect(await page.evaluate(() => decodeHealthField('ENC:' + btoa('\xff\xfe'), 'x').unreadable)).toBe(true);
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('讀不出來：醫療卡、平安 QR、列印都說不代表沒有過敏，不顯示亂碼', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html');
+    await page.evaluate(() => {
+      localStorage.setItem('camp_gas_pin', '5678');
+      globalData = { characters: ['虛構甲'], items: [] }; localHealthMap = {};
+      membersMap = { '虛構甲': { avatar: '🧑', buddy: '🐾', memberType: 'main', mobility: 'self', blood: encodeEnc2('O型', '1234'), medical: encodeEnc2('penicillin', '1234'), rallyNote: '' } };
+      renderFamilyIdCards(); openPlanPrintModal();
+    });
+    const card = await page.locator('#family-idcards-box').innerText();
+    expect(card).toContain('過敏：讀不出來，不代表沒有過敏');
+    expect(card).toContain('血型：讀不出來');
+    expect(card, '讀不出來時警示和標題併成一行').not.toContain('過敏／常用藥');
+    const qr = await page.evaluate(() => JSON.stringify(familyQrParts().members));
+    expect(qr).toContain('讀不出來，不代表沒有過敏');
+    await expect(page.locator('#plan-print-content')).toContainText('過敏：讀不出來，不代表沒有過敏');
+    await page.evaluate(() => openMemberModal('虛構甲'));
+    await expect(page.locator('#member-health-unreadable')).toBeVisible();
+    await expect(page.locator('#member-health-unreadable')).toContainText('請重新填寫');
+    expect(await page.inputValue('#member-medical-input')).toBe('');
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+});
+
 test('緊急模式：四大卡、報案、求救簡訊、止血帶、閃光、醫療卡、平安 QR、長按結束都能用', async ({ page }) => {
   const errors = await open(page, site.url + '/index.html');
   await checkEmergencyUsable(page);

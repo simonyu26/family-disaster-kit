@@ -627,6 +627,9 @@
     .shelter-check-notice[hidden] { display: none; }
     .shelter-check-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
     .shelter-check-actions .btn { min-height: 48px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+    .health-unreadable { display: inline-block; margin-top: 4px; font-weight: 700; color: var(--danger); line-height: 1.5; }
+    .health-unreadable[hidden] { display: none; }
+    body.emergency-mode .health-unreadable { font-size: 16px; color: var(--em-amber); }
     .tpl-health-note { margin-bottom: 8px; padding: 8px 10px; border: 1px solid var(--warning); border-radius: 8px; font-weight: 700; color: var(--text); }
     body.emergency-mode .tpl-health-note { font-size: 16px; color: var(--em-text); border-color: var(--em-amber); }
     body.emergency-mode .sustain-card, body.emergency-mode .decision-result { background: #161616 !important; color: #fff !important; border-color: #FFD60A !important; }

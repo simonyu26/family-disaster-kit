@@ -86,19 +86,52 @@
     }
 
 
-    function decryptField(val) {
-      if (!val || !String(val).startsWith('ENC:')) return val || '';
-      try {
-        const key = getGasPin() || 'ForestCamp2026';
-        const bin = atob(String(val).slice(4));
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        const kBytes = new TextEncoder().encode(key);
-        const out = new Uint8Array(bytes.length);
-        for (let i = 0; i < bytes.length; i++) out[i] = bytes[i] ^ kBytes[i % kBytes.length];
-        return new TextDecoder().decode(out);
-      } catch (e) { return val; }
+    // 健康欄位的讀取（工項 80，A5 前端第 1 步；格式依工程顧問 12/23 定案）：看得懂 ENC: 與 ENC2:，寫入仍用 ENC:。
+    // ENC2: 是在明文前面加 8 位 FNV-1a 檢查碼再編碼；用錯的通行碼解開時檢查碼對不上，就判定「讀不出來」，不顯示亂碼（D-01）。
+    // ENC: 舊格式沒有檢查碼，只能擋下轉不成文字的情況。
+    function fnv1a32Hex(str) {
+      let h = 0x811c9dc5;
+      const bytes = new TextEncoder().encode(str);
+      for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+      return h.toString(16).padStart(8, '0');
     }
+    function xorWithPin(bytes, key) {
+      const kBytes = new TextEncoder().encode(key);
+      const out = new Uint8Array(bytes.length);
+      for (let i = 0; i < bytes.length; i++) out[i] = bytes[i] ^ kBytes[i % kBytes.length];
+      return out;
+    }
+    function b64ToBytes(b64) {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes;
+    }
+    // 第 2 步（家裡每支手機都更新後）才會拿來寫入；現在只給測試與之後用
+    function encodeEnc2(plain, key) {
+      const out = xorWithPin(new TextEncoder().encode(fnv1a32Hex(plain || '') + (plain || '')), key);
+      let bin = '';
+      out.forEach(b => bin += String.fromCharCode(b));
+      return 'ENC2:' + btoa(bin);
+    }
+    // 回傳 { text, unreadable }
+    function decodeHealthField(val, key) {
+      const s = String(val || '');
+      const isV2 = s.startsWith('ENC2:');
+      if (!isV2 && !s.startsWith('ENC:')) return { text: s, unreadable: false };
+      try {
+        const k = key || getGasPin() || 'ForestCamp2026';
+        const text = new TextDecoder('utf-8', { fatal: true }).decode(xorWithPin(b64ToBytes(s.slice(isV2 ? 5 : 4)), k));
+        if (!isV2) return { text, unreadable: false };
+        const body = text.slice(8);
+        return fnv1a32Hex(body) === text.slice(0, 8) ? { text: body, unreadable: false } : { text: '', unreadable: true };
+      } catch (e) { return { text: '', unreadable: true }; }
+    }
+    function decryptField(val) { return decodeHealthField(val).text; }
+    // 讀不出來時的用語（災防顧問 2026-12-23）：平時畫面請人重填；緊急醫療卡、平安 QR、列印只說不代表沒有過敏
+    const HEALTH_UNREADABLE_LONG = '⚠️ 這筆資料讀不出來（可能換過家庭通行碼），不代表沒有過敏。請重新填寫。';
+    const HEALTH_UNREADABLE_MED = '⚠️ 過敏：讀不出來，不代表沒有過敏';
+    const HEALTH_UNREADABLE_BLOOD = '血型：讀不出來';
 
 
     const CITY_COORDS = {
@@ -140,7 +173,7 @@
 
 
     // 版本號（② #29）：升版改 APP_VERSION，畫面標籤、網頁標題與 Service Worker 快取名稱都從這裡來；index.html 裡 css、js 網址的 ?v= 也要改成同一個版號（v3.0 拆檔，CI 會檢查兩邊一致）
-    const APP_VERSION = 'v3.0.12';
+    const APP_VERSION = 'v3.0.13';
 
 
     function renderAvatarHTML(val, isBuddy = false) {
@@ -167,12 +200,17 @@
       const raw = membersMap[charName] || { avatar: '🧑', buddy: '🐾', blood: '', medical: '', iceContact: '', rallyNote: '', memberType: '', mobility: 'self', firstAidSkill: '' };
       const role = inferDefaultPackRole(charName, raw.memberType);
       const localH = localHealthMap[charName] || {};
+      const field = k => localH[k] ? { text: localH[k], unreadable: false } : decodeHealthField(raw[k]);
+      const blood = field('blood'), medical = field('medical'), rallyNote = field('rallyNote');
       return {
         ...raw,
         memberType: role,
-        blood: localH.blood || decryptField(raw.blood) || '',
-        medical: localH.medical || decryptField(raw.medical) || '',
-        rallyNote: localH.rallyNote || decryptField(raw.rallyNote) || ''
+        blood: blood.text || '',
+        medical: medical.text || '',
+        rallyNote: rallyNote.text || '',
+        bloodUnreadable: blood.unreadable,
+        medicalUnreadable: medical.unreadable,
+        rallyNoteUnreadable: rallyNote.unreadable
       };
     }
 

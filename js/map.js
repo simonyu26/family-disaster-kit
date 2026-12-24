@@ -422,7 +422,8 @@
           for (let y = Math.min(y1, y2); y <= Math.max(y1, y2); y++) urls.push(`https://tile.openstreetmap.org/${z}/${x}/${y}.png`);
         }
       });
-      if (!confirm(`準備下載目前畫面周邊約 2 公里範圍的離線圖磚（共 ${urls.length} 張），是否繼續？`)) return;
+      const overLimit = (await tileCacheCount()) + urls.length > TILE_CACHE_MAX;
+      if (!confirm(`準備下載目前畫面周邊約 2 公里範圍的離線圖磚（共 ${urls.length} 張），是否繼續？` + (overLimit ? `\n\n⚠️ ${TILE_LIMIT_MSG}` : ''))) return;
 
 
       const btn = document.getElementById('btn-download-tiles'), progEl = document.getElementById('tile-progress');
@@ -437,15 +438,33 @@
         progEl.innerText = `📥 下載離線地圖中：${done} / ${urls.length} 張 (${Math.round((done / urls.length) * 100)}%)`;
       }
       btn.disabled = false;
+      const trimmed = await trimTileCacheToMax();
       updateTileCacheCount();
       if (tileFail) {
-        const msg = `⚠️ 有 ${tileFail} 張地圖沒下載到，請在網路穩定時再按一次。`;
+        const msg = `⚠️ 有 ${tileFail} 張地圖沒下載到，請在網路穩定時再按一次。` + (trimmed ? TILE_LIMIT_MSG : '');
         progEl.innerText = msg;
         showToast(msg, 'warn', { sticky: true });
       } else {
-        progEl.innerText = '✅ 已完成區域離線地圖快取！';
-        showToast('✅ 離線地圖下載完成', 'success');
+        progEl.innerText = '✅ 已完成區域離線地圖快取！' + (trimmed ? TILE_LIMIT_MSG : '');
+        showToast(trimmed ? '⚠️ ' + TILE_LIMIT_MSG : '✅ 離線地圖下載完成', trimmed ? 'warn' : 'success', trimmed ? { sticky: true } : undefined);
       }
+    }
+
+
+    // 離線圖磚上限：和 sw.js 的 TILE_CACHE_MAX 同一個數字（工項 79，E-10）。超過就刪最早存的，下載前先說清楚，不默默刪（工程顧問）
+    const TILE_CACHE_MAX = 3000;
+    const TILE_LIMIT_MSG = '離線地圖已達上限，較早下載的地區會被刪掉。';
+    async function tileCacheCount() {
+      if (!('caches' in window)) return 0;
+      return (await (await caches.open('disaster-map-tiles-v1')).keys()).length;
+    }
+    async function trimTileCacheToMax() {
+      if (!('caches' in window)) return 0;
+      const cache = await caches.open('disaster-map-tiles-v1');
+      const keys = await cache.keys();
+      const extra = keys.length - TILE_CACHE_MAX;
+      if (extra > 0) await Promise.all(keys.slice(0, extra).map(k => cache.delete(k)));
+      return Math.max(0, extra);
     }
 
 

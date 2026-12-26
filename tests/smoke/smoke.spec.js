@@ -689,6 +689,43 @@ test.describe('同步失敗不遺失（體檢 B9、B10）', () => {
   });
 });
 
+// 小修正（2026-12-27）：數量裡的容量不算份數；看不懂的數量不算；醫療卡按鈕不折字、緊急模式夠大、「未填寫」看得見
+test.describe('小修正（數量解析、醫療卡按鈕）', () => {
+  test('數量：容量不算份數，沒有數字的不算', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html');
+    const r = await page.evaluate(() => ['1.5L 12瓶', '500ml*24', '2公升 3瓶', '1.5 L', '1.5L', '2L x 6', '18瓶', '一箱', '兩瓶', ''].map(q => parseQtyNumber(q)));
+    expect(r).toEqual([12, 24, 3, 1, 1, 6, 18, 0, 0, 0]);
+    const hint = await page.evaluate(() => supplyCountHint({ category: '💧 飲水與糧食', name: '礦泉水' }, { state: 'ready', qty: '一箱', spec: '' }));
+    expect(hint).toBe('數量看不懂，未算入天數');
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  for (const em of [false, true]) {
+    test('醫療卡按鈕不折字、高度夠（' + (em ? '緊急模式 68px' : '平時 48px') + '）', async ({ page }) => {
+      const errors = await open(page, site.url + '/index.html');
+      await page.evaluate(em => {
+        globalData = { characters: ['虛構甲'], items: [] }; localHealthMap = {};
+        membersMap = { '虛構甲': { avatar: '🧑', buddy: '🐾', memberType: 'main', mobility: 'self' } };
+        if (em) toggleEmergencyMode(); else { switchTab('guide'); setGuideSubMode('plan'); }
+      }, em);
+      if (em) await page.locator('.sos-triage-btn', { hasText: '4. 醫療卡' }).click();
+      await page.evaluate(() => renderFamilyIdCards());
+      const btns = await page.locator('#family-idcards-box .id-card-btn').evaluateAll(els => els.map(el => { const r = el.getBoundingClientRect(); const lh = parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.3; return { h: r.height, fs: parseFloat(getComputedStyle(el).fontSize), lines: Math.round((el.scrollHeight - parseFloat(getComputedStyle(el).paddingTop) - parseFloat(getComputedStyle(el).paddingBottom)) / lh) }; }));
+      expect(btns.length).toBe(2);
+      for (const b of btns) {
+        expect(b.h).toBeGreaterThanOrEqual(em ? 68 : 48);
+        if (em) expect(b.fs).toBeGreaterThanOrEqual(16);
+      }
+      const oneLine = await page.locator('#family-idcards-box .id-card-btn').evaluateAll(els => els.every(el => el.getClientRects().length === 1 && el.innerText.split('\n').length === 1 && getComputedStyle(el).whiteSpace === 'nowrap'));
+      expect(oneLine).toBe(true);
+      if (em) {
+        const c = await page.locator('#family-idcards-box .id-card-empty').first().evaluate(el => getComputedStyle(el).color);
+        expect(c).toBe('rgb(255, 255, 255)');
+      }
+      expect(errors, errors.join('\n')).toEqual([]);
+    });
+  }
+});
+
 test('緊急模式：四大卡、報案、求救簡訊、止血帶、閃光、醫療卡、平安 QR、長按結束都能用', async ({ page }) => {
   const errors = await open(page, site.url + '/index.html');
   await checkEmergencyUsable(page);

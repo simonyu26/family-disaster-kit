@@ -20,12 +20,12 @@
 | ycn | 雲嘉南 | 63 MB |
 | kp | 高屏（含小琉球） | 74 MB |
 | yilan | 宜蘭（含龜山島） | 31 MB |
-| huadong | 花東（含綠島、蘭嶼） | 38 MB |
+| huadong | 花東（含綠島、蘭嶼） | 39 MB |
 | penghu | 澎湖 | 2.7 MB |
 | kinmen | 金門 | 6.5 MB |
 | matsu | 馬祖 | 2.0 MB |
 
-範圍是長方形，相鄰區重疊，所以十區合計約 421 MB，比全台單檔（254 MB）多；GitHub Pages 網站上限 1 GB 內。單區超過 150 MB 時工具會停下。
+範圍是長方形，相鄰區重疊（澎湖西界離花嶼只差約 0.03 度、花東東界放寬到 121.70 含花蓮港，重切時不要再縮），所以十區合計約 422 MB，比全台單檔（254 MB）多；GitHub Pages 網站上限 1 GB 內。單區超過 150 MB 時工具會停下。
 
 ## 測試
 `node tests/offline-map-build.js`：用假的 pmtiles 執行檔，不連網，檢查 manifest 欄位、大小與 SHA-256、檔頭不對會停下。

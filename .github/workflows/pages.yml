@@ -46,6 +46,7 @@ jobs:
 
   deploy:
     needs: build
+    if: github.ref == 'refs/heads/main' # 手動觸發可選任何分支，只有 main 才發布（工程顧問）
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

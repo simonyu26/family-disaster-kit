@@ -11,7 +11,7 @@
 2. 打開 repo 的 **Settings ＞ Pages**，在「Build and deployment」把 **Source** 從「Deploy from a branch」改成 **GitHub Actions**（不用選範本，已經有工作流程）。
 3. 打開 **Actions ＞ pages ＞ Run workflow**，分支選 `main`，按 **Run workflow**。等兩個步驟（build、deploy）都打勾，約 1～3 分鐘。
 4. 用手機打開 App：看設定頁的版本號和合併的版本一樣；按「緊急應變」四大按鈕都有反應；開飛航模式重開 App，緊急模式照常能用。
-5. 把第 3 步那次執行的網址貼給工程顧問。工程顧問用 build 記錄裡印出的每個檔 SHA-256，核對線上的檔和 `main` 一致（E-11）。
+5. 把第 3 步那次執行的網址貼給工程顧問。工程顧問拿 build 記錄印出的每個檔 SHA-256 和 `main` 的檔案逐一比對，確認發布的內容正確；線上是否已換成新版本，由第 4 步的手機檢查確認（版本號、四大按鈕、飛航模式）（E-11）。
 
 之後每次合併到 `main`，網站會自動發布，不用再手動按。
 

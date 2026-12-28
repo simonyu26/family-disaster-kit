@@ -491,7 +491,7 @@
       const ref = aedReference();
       const pool = (aedsData && aedsData.length > 0) ? aedsData : Object.values(aedsByLocCache || {}).flat();
       if (!pool || pool.length === 0) {
-        box.innerHTML = '<div style="color:var(--text-muted);">尚無快取之 AED 資料，請點右上角「🔁 更新」或平時先到地圖整備預載各地點附近的 AED。</div>';
+        box.innerHTML = '<div class="aed-empty-note">尚無快取之 AED 資料，請點右上角「🔁 更新」或平時先到地圖整備預載各地點附近的 AED。</div>';
         return;
       }
       const list = ref

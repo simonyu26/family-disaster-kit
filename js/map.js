@@ -19,7 +19,7 @@
         mapInitialized = true;
         const defaultCenter = locationsData.length > 0 ? [locationsData[0].lat, locationsData[0].lng] : [25.0330, 121.5430];
         mapInstance = L.map('map').setView(defaultCenter, 15);
-        // 圖磚網址要和「地圖整備」預存的網址一模一樣（不用 a/b/c 子網域），離線時才找得到；crossOrigin 讓 Service Worker 拿到可存的回應，瀏覽過的圖磚也會存進手機
+        // 不用 a/b/c 子網域；crossOrigin 讓 Service Worker 拿到可存的回應。不再提供批次下載（地圖來源不允許預先下載，第 10 批 10-2），看過的圖磚暫時照舊存著，自備圖資上線時再改（擁有者 12/28 決定）
         L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, crossOrigin: true, attribution: '© OpenStreetMap' }).addTo(mapInstance);
         markersLayer = L.layerGroup().addTo(mapInstance);
         aedLayer = L.layerGroup().addTo(mapInstance);
@@ -36,6 +36,7 @@
       renderMapLocations();
       renderSosInlineAeds(); renderAedLocations(); // 緊急頁清單先畫，地圖程式庫沒載入也看得到
       updateTileCacheCount();
+      updateOldTilesNotice();
     }
 
 
@@ -122,7 +123,7 @@
       const srcLoc = currentAedSourceKey !== 'current' ? locationsData.find(l => l.id === currentAedSourceKey) : null;
       if (countEl) countEl.innerText = `顯示 ${activeAeds.length} 台 AED`;
       if (!activeAeds || activeAeds.length === 0) {
-        listEl.innerHTML = '<div style="text-align:center; padding:14px; color:var(--text-muted); font-size:0.82rem;">尚無此點位之 AED 快取，請點「📥 一鍵下載全部避難點離線包」或「⚡❤️ 載入目前周邊 AED」。</div>';
+        listEl.innerHTML = '<div style="text-align:center; padding:14px; color:var(--text-muted); font-size:0.82rem;">尚無此點位之 AED 快取，請在有網路時到「🛠️ 地圖整備」按「📦 預載各地點附近的 AED」，或按「❤️ 載入周邊 AED」。</div>';
         return;
       }
       listEl.innerHTML = activeAeds.slice(0, 15).map(aed => {
@@ -405,66 +406,22 @@
     }
 
 
-    function lat2tile(lat, zoom) { return Math.floor((1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * Math.pow(2, zoom)); }
-    function lng2tile(lon, zoom) { return Math.floor((lon + 180) / 360 * Math.pow(2, zoom)); }
-
-
-    async function downloadAreaTiles() {
-      if (!navigator.onLine) { showToast('🟠 下載離線地圖需要網路連線', 'warn'); return; }
-      if (!mapInstance) return;
-      const center = mapInstance.getCenter();
-      const minLat = center.lat - 0.014, maxLat = center.lat + 0.014;
-      const minLng = center.lng - 0.016, maxLng = center.lng + 0.016;
-      const urls = [];
-      [13, 14, 15, 16].forEach(z => {
-        const x1 = lng2tile(minLng, z), x2 = lng2tile(maxLng, z), y1 = lat2tile(maxLat, z), y2 = lat2tile(minLat, z);
-        for (let x = Math.min(x1, x2); x <= Math.max(x1, x2); x++) {
-          for (let y = Math.min(y1, y2); y <= Math.max(y1, y2); y++) urls.push(`https://tile.openstreetmap.org/${z}/${x}/${y}.png`);
-        }
-      });
-      const overLimit = (await tileCacheCount()) + urls.length > TILE_CACHE_MAX;
-      if (!confirm(`準備下載目前畫面周邊約 2 公里範圍的離線圖磚（共 ${urls.length} 張），是否繼續？` + (overLimit ? `\n\n⚠️ ${TILE_LIMIT_MSG}` : ''))) return;
-
-
-      const btn = document.getElementById('btn-download-tiles'), progEl = document.getElementById('tile-progress');
-      btn.disabled = true; progEl.style.display = 'block';
-      const cache = await caches.open('disaster-map-tiles-v1');
-      let done = 0, tileFail = 0;
-      for (let i = 0; i < urls.length; i += 6) {
-        await Promise.all(urls.slice(i, i + 6).map(async (u) => {
-          try { if (!(await cache.match(u))) { const res = await fetch(u); if (res.ok) await cache.put(u, res); else tileFail++; } } catch (e) { tileFail++; }
-          done++;
-        }));
-        progEl.innerText = `📥 下載離線地圖中：${done} / ${urls.length} 張 (${Math.round((done / urls.length) * 100)}%)`;
-      }
-      btn.disabled = false;
-      const trimmed = await trimTileCacheToMax();
-      updateTileCacheCount();
-      if (tileFail) {
-        const msg = `⚠️ 有 ${tileFail} 張地圖沒下載到，請在網路穩定時再按一次。` + (trimmed ? TILE_LIMIT_MSG : '');
-        progEl.innerText = msg;
-        showToast(msg, 'warn', { sticky: true });
-      } else {
-        progEl.innerText = '✅ 已完成區域離線地圖快取！' + (trimmed ? TILE_LIMIT_MSG : '');
-        showToast(trimmed ? '⚠️ ' + TILE_LIMIT_MSG : '✅ 離線地圖下載完成', trimmed ? 'warn' : 'success', trimmed ? { sticky: true } : undefined);
-      }
+    // 以前按過「一鍵預載」的手機：說一次以前下載的地圖不會再更新（第 10 批 10-2，災防顧問定稿）。
+    // 沒有紀錄誰按過，所以以「更新後第一次打開地圖時，手機裡已有圖磚」來判斷；第一次看時沒有圖磚，就不再提醒。
+    const OLD_TILES_NOTICE_KEY = 'camp_old_tiles_notice_done';
+    async function updateOldTilesNotice() {
+      const el = document.getElementById('old-tiles-notice');
+      if (!el) return;
+      if (localStorage.getItem(OLD_TILES_NOTICE_KEY) === '1') { el.hidden = true; return; }
+      let n = 0;
+      try { if ('caches' in window) n = (await (await caches.open('disaster-map-tiles-v1')).keys()).length; } catch (e) {}
+      if (n > 0) { el.hidden = false; return; }
+      el.hidden = true;
+      try { localStorage.setItem(OLD_TILES_NOTICE_KEY, '1'); } catch (e) {}
     }
-
-
-    // 離線圖磚上限：和 sw.js 的 TILE_CACHE_MAX 同一個數字（工項 79，E-10）。超過就刪最早存的，下載前先說清楚，不默默刪（工程顧問）
-    const TILE_CACHE_MAX = 3000;
-    const TILE_LIMIT_MSG = '離線地圖已達上限，較早下載的地區會被刪掉。';
-    async function tileCacheCount() {
-      if (!('caches' in window)) return 0;
-      return (await (await caches.open('disaster-map-tiles-v1')).keys()).length;
-    }
-    async function trimTileCacheToMax() {
-      if (!('caches' in window)) return 0;
-      const cache = await caches.open('disaster-map-tiles-v1');
-      const keys = await cache.keys();
-      const extra = keys.length - TILE_CACHE_MAX;
-      if (extra > 0) await Promise.all(keys.slice(0, extra).map(k => cache.delete(k)));
-      return Math.max(0, extra);
+    function dismissOldTilesNotice() {
+      try { localStorage.setItem(OLD_TILES_NOTICE_KEY, '1'); } catch (e) {}
+      updateOldTilesNotice();
     }
 
 

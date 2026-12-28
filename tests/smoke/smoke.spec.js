@@ -325,7 +325,7 @@ test.describe('AED 參考點（工項 78）', () => {
     expect(asked[0]).not.toContain('22.6301234');
     expect(errors, errors.join('\n')).toEqual([]);
   });
-  test('離線包下載失敗：保留舊的 AED，不說已完成', async ({ page }) => {
+  test('預載 AED 失敗：保留舊的 AED，不說已完成', async ({ page }) => {
     const errors = await open(page, site.url + '/index.html', { geo: false });
     page.on('dialog', d => d.accept());
     await page.evaluate(({ aeds, loc }) => { locationsData = [loc]; aedsByLocCache = { l1: aeds }; localStorage.setItem('camp_aeds_by_loc_v22', JSON.stringify(aedsByLocCache)); }, { aeds: AEDS, loc: LOC });
@@ -333,7 +333,7 @@ test.describe('AED 參考點（工項 78）', () => {
     await page.evaluate(async () => {
       const realFetch = window.fetch;
       window.fetch = (u, o) => new URL(String(u), location.href).origin === location.origin ? realFetch(u, o) : Promise.reject(new TypeError('Failed to fetch'));
-      try { await downloadAllLocationsOfflinePack(); } finally { window.fetch = realFetch; }
+      try { await preloadAedsForLocations(); } finally { window.fetch = realFetch; }
     });
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('camp_aeds_by_loc_v22')).l1.length)).toBe(2);
     const prog = await page.locator('#tile-progress').innerText();
@@ -341,9 +341,53 @@ test.describe('AED 參考點（工項 78）', () => {
     expect(prog).not.toContain('已完成');
     expect(errors, errors.join('\n')).toEqual([]);
   });
+  // 第 10 批 10-2：地圖來源不允許預先下載，批次下載停用，只預載 AED
+  test('地圖整備：不再批次下載地圖，只預載 AED，並說明離線地圖暫停', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html', { geo: false });
+    let dialogText = '';
+    page.on('dialog', d => { dialogText = d.message(); d.accept(); });
+    await expect(page.locator('#btn-download-tiles')).toHaveCount(0);
+    await expect(page.locator('#btn-download-all-pack')).toHaveCount(0);
+    expect(await page.evaluate(() => [typeof downloadAreaTiles, typeof downloadAllLocationsOfflinePack])).toEqual(['undefined', 'undefined']);
+    await expect(page.locator('#offline-map-paused-note')).toContainText('離線地圖暫停提供');
+    await expect(page.locator('#offline-map-paused-note')).toContainText('截圖');
+    await page.evaluate(loc => { locationsData = [loc, { ...loc, id: 'l2', name: '虛構車站', lat: 22.64, lng: 120.31 }]; aedsByLocCache = {}; }, LOC);
+    // 在頁面裡攔 fetch 記下所有網址（CI 有真網路、WebKit 的 page.route 攔不到）
+    const asked = await page.evaluate(async () => {
+      const urls = []; const realFetch = window.fetch;
+      window.fetch = async (u, o) => { urls.push(String(u)); return new Response('{"elements":[{"lat":22.63,"lon":120.3,"tags":{"name":"虛構 AED"}}]}', { status: 200, headers: { 'Content-Type': 'application/json' } }); };
+      try { await preloadAedsForLocations(); } finally { window.fetch = realFetch; }
+      return urls;
+    });
+    expect(dialogText).toContain('2 個地點');
+    expect(dialogText).toContain('地圖不會下載');
+    expect(asked.length).toBe(2);
+    expect(asked.some(u => /tile\.openstreetmap\.org/.test(u))).toBe(false);
+    expect(await page.evaluate(() => [aedsByLocCache.l1.length, aedsByLocCache.l2.length])).toEqual([1, 1]);
+    const prog = await page.locator('#tile-progress').innerText();
+    expect(prog).toContain('AED 已存在手機裡');
+    expect(prog).not.toContain('離線地圖');
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+  test('以前存過圖磚的手機：地圖頁說一次以前下載的地圖不會再更新', async ({ page }) => {
+    const errors = await open(page, site.url + '/index.html', { geo: false });
+    await page.evaluate(async () => { localStorage.removeItem('camp_old_tiles_notice_done'); await (await caches.open('disaster-map-tiles-v1')).put('https://tile.openstreetmap.org/1/0/0.png', new Response('x')); switchTab('map'); await updateOldTilesNotice(); });
+    await expect(page.locator('#old-tiles-notice')).toBeVisible();
+    await expect(page.locator('#old-tiles-notice')).toContainText('以前下載的地圖不會再更新，斷網時不一定看得到');
+    await noHScroll(page);
+    await page.locator('#old-tiles-notice button').click();
+    await expect(page.locator('#old-tiles-notice')).toBeHidden();
+    await page.evaluate(() => updateOldTilesNotice());
+    await expect(page.locator('#old-tiles-notice')).toBeHidden();
+    // 沒存過圖磚的手機：不提醒，之後看了地圖也不再提醒
+    await page.evaluate(async () => { localStorage.removeItem('camp_old_tiles_notice_done'); await caches.delete('disaster-map-tiles-v1'); await updateOldTilesNotice(); });
+    await expect(page.locator('#old-tiles-notice')).toBeHidden();
+    expect(await page.evaluate(() => localStorage.getItem('camp_old_tiles_notice_done'))).toBe('1');
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
 });
 
-// 工項 79：訊號弱、更新到一半斷網時也打得開；離線圖磚有上限
+// 工項 79：訊號弱、更新到一半斷網時也打得開
 test.describe('打不開的情況（工項 79）', () => {
   // 每項用自己的伺服器，才能模擬壞網路而不影響其他測試
   async function withSite(fn) {
@@ -400,30 +444,6 @@ test.describe('打不開的情況（工項 79）', () => {
       const after = errors.slice(before);
       expect(after, after.join('\n')).toEqual([]);
     });
-  });
-  test('離線圖磚超過上限刪最早的；下載前會先說', async ({ page }) => {
-    const errors = await open(page, site.url + '/index.html');
-    const r = await page.evaluate(async () => {
-      const cache = await caches.open('disaster-map-tiles-v1');
-      const all = [];
-      for (let i = 0; i < TILE_CACHE_MAX + 5; i++) all.push(cache.put(`https://tile.openstreetmap.org/1/0/${i}.png`, new Response('x')));
-      await Promise.all(all);
-      const trimmed = await trimTileCacheToMax();
-      const keys = (await cache.keys()).map(k => k.url);
-      return { trimmed, n: keys.length, first: keys.includes('https://tile.openstreetmap.org/1/0/0.png'), last: keys.includes(`https://tile.openstreetmap.org/1/0/${TILE_CACHE_MAX + 4}.png`) };
-    });
-    expect(r.trimmed).toBe(5);
-    expect(r.n).toBe(3000);
-    expect(r.first).toBe(false);
-    expect(r.last).toBe(true);
-    let dialogText = '';
-    page.on('dialog', d => { dialogText = d.message(); d.dismiss(); });
-    await page.evaluate(() => { switchTab('map'); });
-    await page.waitForFunction(() => typeof mapInstance !== 'undefined' && mapInstance);
-    await page.evaluate(() => downloadAreaTiles());
-    expect(dialogText).toContain('離線地圖已達上限，較早下載的地區會被刪掉');
-    await page.evaluate(() => caches.delete('disaster-map-tiles-v1'));
-    expect(errors, errors.join('\n')).toEqual([]);
   });
 });
 
@@ -1024,8 +1044,8 @@ test.describe('離線補傳分批', () => {
   });
 });
 
-// 離線地圖（12/8 Android 補測發現）：瀏覽過的圖磚要存進手機，網址和「地圖整備」預存的一致，斷網重新開還看得到底圖
-test('離線地圖：連網看過的圖磚會存起來，斷網重新開還顯示得出來', async ({ page, browserName }) => {
+// 看過的圖磚（12/8 Android 補測發現）：瀏覽過的圖磚存進手機，斷網重新開還看得到底圖。擁有者 12/28 決定保留到自備圖資上線（第 10 批），畫面上不再稱為離線地圖
+test('看過的圖磚：連網看過的會存起來，斷網重新開還顯示得出來', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Playwright 的 WebKit 不支援 Service Worker 離線測試');
   // 假的圖磚伺服器：1×1 PNG，帶 CORS 標頭（OSM 圖磚伺服器也有）；context.route 也攔得到 Service Worker 發出的請求
   const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');

@@ -345,9 +345,15 @@
 
 
     // 沒填數量不等於有 1 份：空白不算進天數，物資列標「數量未填，未算入天數」；明寫 0 就是 0（體檢 B11，災防顧問）
+    const QTY_SIZE_RE = /\d+(\.\d+)?\s*(ml|毫升|cc|公升|l|kg|公斤|公克|克|g|kcal|大卡)(?![a-z])/gi;
     function parseQtyNumber(qtyStr) {
       if (qtyStr === undefined || qtyStr === null || String(qtyStr).trim() === '') return 0;
-      const m = String(qtyStr).match(/\d+(\.\d+)?/);
+      // 先拿掉接著容量或重量單位的數字（「1.5L 12瓶」的 1.5、「500ml*24」的 500），剩下的第一個數字才是份數；
+      // 只寫容量沒寫份數（「1.5L」）算 1 份（工程顧問 2026-12-27）
+      // 完全沒有阿拉伯數字（「一箱」「兩瓶」）看不懂份數，不算進天數，物資列標「數量看不懂」（災防顧問）
+      if (!/\d/.test(String(qtyStr))) return 0;
+      const rest = String(qtyStr).replace(QTY_SIZE_RE, ' ');
+      const m = rest.match(/\d+(\.\d+)?/);
       const v = m ? parseFloat(m[0]) : 1;
       if (isNaN(v) || v < 0) return 1;
       return v;
@@ -355,11 +361,14 @@
     // 物資列的天數提示：分類是飲水或糧食、卻判斷不出規格 → 沒算進天數；有算進天數但數量空白 → 以 1 份計
     const SPEC_UNCOUNTED_HINT = '未算入天數（是水或糧食請選規格）';
     const QTY_BLANK_HINT = '數量未填，未算入天數';
+    const QTY_UNREADABLE_HINT = '數量看不懂，未算入天數';
     function supplyCountHint(item, st) {
       if (!st || st.state !== 'ready') return '';
       const def = resolveItemSpec(st.spec, item);
       if (!def) return /飲水|糧/.test(String(item.category || '')) ? SPEC_UNCOUNTED_HINT : '';
-      return String(st.qty || '').trim() === '' ? QTY_BLANK_HINT : '';
+      const q = String(st.qty || '').trim();
+      if (q === '') return QTY_BLANK_HINT;
+      return /\d/.test(q) ? '' : QTY_UNREADABLE_HINT;
     }
 
 

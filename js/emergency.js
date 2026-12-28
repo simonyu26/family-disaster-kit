@@ -616,7 +616,7 @@
         // 讀不出來時明說不代表沒有過敏；沒填寫「過敏未填」，不用灰色（工項 80，災防顧問）
         const bloodShow = m.bloodUnreadable ? HEALTH_UNREADABLE_BLOOD : (m.blood ? escapeHtml(maskText(m.blood)) : '血型未填');
         const medShow = m.medicalUnreadable ? `<span class="health-unreadable">${escapeHtml(HEALTH_UNREADABLE_MED)}</span>` : (m.medical ? escapeHtml(maskText(m.medical)) : '過敏未填');
-        const noteShow = m.rallyNoteUnreadable ? '<span class="health-unreadable">⚠️ 讀不出來</span>' : (m.rallyNote ? escapeHtml(maskText(m.rallyNote)) : '<span style="color:var(--text-muted);">未填寫</span>');
+        const noteShow = m.rallyNoteUnreadable ? '<span class="health-unreadable">⚠️ 讀不出來</span>' : (m.rallyNote ? escapeHtml(maskText(m.rallyNote)) : '<span class="id-card-empty">未填寫</span>');
         return `
           <div class="id-card">
             <div class="id-card-header">
@@ -627,9 +627,9 @@
                 <span class="badge-pill badge-mob">${mobLabels[m.mobility] || '🚶 自行行動'}</span>
                 ${(m.firstAidSkill || '').includes('cpr') ? '<span class="badge-pill badge-cpr">💓 會CPR</span>' : ''}${(m.firstAidSkill || '').includes('bousai') ? '<span class="badge-pill badge-mob">🦺 防災士</span>' : ''}
               </div>
-              <div style="display:flex; gap:4px;">
-                <button class="btn btn-muted" style="padding:3px 7px; font-size:0.72rem;" data-act="edit-member" data-name="${escapeHtml(name)}">✏️ 編輯</button>
-                <button class="btn btn-warn" style="padding:3px 7px; font-size:0.72rem;" data-act="hide-member" data-name="${escapeHtml(name)}" title="標記為備用背包（保留物資紀錄但不列防災卡）">🚫 移出</button>
+              <div class="id-card-actions">
+                <button class="btn btn-muted id-card-btn" data-act="edit-member" data-name="${escapeHtml(name)}">✏️ 編輯</button>
+                <button class="btn btn-warn id-card-btn" data-act="hide-member" data-name="${escapeHtml(name)}" title="標記為備用背包（保留物資紀錄但不列防災卡）">🚫 移出</button>
               </div>
             </div>
             <div>${m.medicalUnreadable ? medShow : `<strong>💊 過敏／常用藥：</strong>${medShow}`}</div>

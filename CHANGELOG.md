@@ -6,6 +6,14 @@
 
 > 2026-11-19 以前的紀錄已移到 [CHANGELOG-archive.md](CHANGELOG-archive.md)（原則 W-47，省 token）。上線日期以兩檔合起來為準（WP-04）。
 
+## [ci] - 2026-12-29（網站改用 GitHub Actions 發布，第 10 批第 3 步 3b 第一段 — 開發完成，待審查；合併後要擁有者切換 Pages 設定）
+
+* **新增工作流程 `pages`**：合併到 main 或手動觸發時，只把 App 需要的檔（`tools/site/site-files.json`）組成網站發布，不放 tests/、tools/、.github/ 等；組裝時核對 sw.js 預存清單的檔都在，並印出每個檔的 SHA-256 供上線核對。權限只有 contents: read，發布那一步才有 pages: write、id-token: write；action 用完整 commit SHA。
+* **離線地圖先不放**：`OFFLINE_MAP_RELEASE` 留空。之後填上 Release 名稱時，才下載各區地圖並用 `tools/offline-map/verify.js` 核對大小、SHA-256、檔頭，多出或缺少都會停下。
+* **擁有者步驟與退回**：`docs/offline-map-deploy.md`。
+* **測試**：新增 `tests/site-assemble.js`；smoke 工作流程加跑 `tests/offline-map-build.js` 與 `tests/site-assemble.js`（不連網）。
+* App 程式與版號不變。
+
 ## [tools] - 2026-12-29（自備離線地圖：切檔工具，第 10 批第 3 步 3a — 開發完成，待審查）
 
 * **新增 `tools/offline-map/`**：`regions.json` 十個分區（雙北基隆、桃竹苗、中彰投、雲嘉南、高屏含小琉球、宜蘭含龜山島、花東含綠島蘭嶼、澎湖、金門、馬祖；相鄰重疊約 2 公里）；`build.js` 從 Protomaps 指定日期的建置檔切出各區 .pmtiles（最大 15 級），寫 `manifest.json`（來源日期、每區大小、SHA-256），檔頭不對或單區超過 150 MB 就停下。

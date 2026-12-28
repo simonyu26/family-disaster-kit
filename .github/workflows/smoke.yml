@@ -35,5 +35,7 @@ jobs:
         run: node tests/smoke/check-assets.js
       - name: 靜態檢查：拆開的 js 載入當下只用到前面檔案宣告的名稱（v3.0 拆檔）
         run: node tests/smoke/check-load-order.js
+      - name: 工具測試：離線地圖切檔、網站組裝與地圖核對（不連網，第 10 批 3a／3b）
+        run: node tests/offline-map-build.js && node tests/site-assemble.js
       - name: 冒煙測試（360／390 寬，Chromium 與 WebKit）
         run: npx playwright test --config tests/smoke/playwright.config.js

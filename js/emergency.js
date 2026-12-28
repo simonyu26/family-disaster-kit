@@ -620,7 +620,7 @@
         return `
           <div class="id-card">
             <div class="id-card-header">
-              <div style="display:flex; align-items:center; gap:6px; font-size:0.95rem; font-weight:800; color:var(--primary-dark); flex-wrap:wrap;">
+              <div class="id-card-name-line">
                 <span>${renderAvatarHTML(m.avatar, false)}</span>
                 <span>${escapeHtml(name)}</span>
                 ${bloodShow ? `<span style="background:#F7E3DC; color:var(--danger); padding:1px 7px; border-radius:10px; font-size:0.74rem;">🩸 ${bloodShow}</span>` : ''}

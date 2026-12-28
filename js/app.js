@@ -1049,6 +1049,8 @@
             const specLabel = getSpecHumanLabel(charData.spec, item);
             const specPill = specLabel ? `<span class="meta-pill" style="background:#EEF6FA; color:#1D5273;">${escapeHtml(specLabel)}</span>` : '';
             const qtyPill = charData.qty ? `<span class="meta-pill qty">×${escapeHtml(charData.qty)}</span>` : '';
+            const countHint = supplyCountHint(item, charData);
+            const countPill = countHint ? `<span class="meta-pill warn count-hint">${escapeHtml(countHint)}</span>` : '';
             const expPill = charData.exp
               ? `<span class="meta-pill ${expInfo.expired ? 'danger' : (expInfo.warn ? 'warn' : '')}">${expInfo.expired ? '⚠️過期 ' : (expInfo.warn ? '🍂快到期 ' : '')}${escapeHtml(charData.exp)}</span>`
               : '';
@@ -1060,7 +1062,7 @@
                 <div style="flex:1; min-width:0; cursor:pointer;" onclick="toggleItemExpand(${Number(item.row)})">
                   <div class="item-name-line" style="flex-wrap:wrap;">
                     <span class="item-name">${escapeHtml(item.name)}</span>
-                    <span class="item-summary-pills">${qtyPill}${specPill}${expPill}${notePill}</span>
+                    <span class="item-summary-pills">${qtyPill}${specPill}${countPill}${expPill}${notePill}</span>
                     <span class="expand-hint">${isExpRow ? '▲ 收合' : '▾ 數量/效期'}</span>
                   </div>
                   ${alertLabel}
@@ -1149,11 +1151,22 @@
     }
 
 
+    // 按 +／−：數量裡只有一個整數時才改那個數字、保留單位（「18瓶」→「19瓶」）；
+    // 有兩個以上的數字或有小數（如「1.5L 12瓶」）就不猜，請使用者自己改（體檢 B11，工程顧問）。按到 0 存成「0」，0 就是 0。
+    const QTY_AMBIGUOUS_MSG = '這個數量裡有好幾個數字，請直接在數量欄改。';
     function stepQty(rowIdx, charName, delta) {
       const charData = globalData.items.find(i => i.row === rowIdx).status[charName];
-      const currentNum = parseInt(charData.qty, 10);
-      const next = Math.max(0, (isNaN(currentNum) ? 0 : currentNum) + delta);
-      charData.qty = next === 0 ? '' : String(next);
+      const cur = String(charData.qty || '');
+      const nums = cur.match(/\d+(\.\d+)?/g) || [];
+      if (nums.length > 1 || (nums.length === 1 && nums[0].includes('.'))) {
+        showToast(QTY_AMBIGUOUS_MSG, 'warn');
+        const inp = document.querySelector(`.qty-input[data-row="${Number(rowIdx)}"]`);
+        if (inp) inp.focus();
+        return;
+      }
+      const currentNum = nums.length ? parseInt(nums[0], 10) : 0;
+      const next = Math.max(0, currentNum + delta);
+      charData.qty = nums.length ? cur.replace(/\d+/, String(next)) : String(next);
       if (next > 0) charData.state = 'ready';
       renderParty(); renderInventory(); commitItemUpdate(rowIdx, charName);
     }

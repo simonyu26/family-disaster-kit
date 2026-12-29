@@ -1,0 +1,60 @@
+# 用 GitHub Actions 發布網站（第 10 批第 3 步 3b）
+# - 只發布 App 需要的檔（tools/site/site-files.json），不放 tests/、tools/、.github/ 等（工程顧問）
+# - 離線地圖不進 git：OFFLINE_MAP_RELEASE 有填時，才從該 Release 下載各區檔與 manifest.json，核對大小、SHA-256、檔頭後放進 maps/
+#   第一次切換時留空，發布內容和原本分支發布的 App 檔一樣，核對過再放圖資（工程顧問分兩段）
+# - action 用完整 commit SHA；只給 contents: read、pages: write、id-token: write；不用 pull_request_target
+# - 擁有者要先到 Settings > Pages 把 Source 改成 GitHub Actions，步驟與退回見 docs/offline-map-deploy.md
+name: pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OFFLINE_MAP_RELEASE: ''
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '22'
+      - name: 組出網站（只放 App 需要的檔），印出每個檔的 SHA-256
+        run: node tools/site/assemble.js _site
+      - name: 下載並核對離線地圖（OFFLINE_MAP_RELEASE 留空就跳過）
+        if: env.OFFLINE_MAP_RELEASE != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${OFFLINE_MAP_RELEASE}" --repo "${GITHUB_REPOSITORY}" --dir _site/maps --pattern '*.pmtiles' --pattern 'manifest.json'
+          node tools/offline-map/verify.js _site/maps
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' # 手動觸發可選任何分支，只有 main 才發布（工程顧問）
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -1,0 +1,5 @@
+{
+  "note": "GitHub Actions 發布網站時只放這些（App 需要的檔）；不放 tests/、tools/、.github/、gas/、文件（工程顧問）。新增 App 檔案時要加在這裡，tools/site/assemble.js 會核對 sw.js 預存清單裡的檔都在。",
+  "files": ["index.html", "manifest.json", "sw.js", "icon-192.png", "icon-512.png"],
+  "dirs": ["css", "js", "vendor"]
+}

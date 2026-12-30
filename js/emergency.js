@@ -57,7 +57,7 @@
       try { localStorage.setItem('camp_emergency_mode', isEmergencyMode ? '1' : '0'); } catch (e) {} // 手機空間滿了也要能進出緊急模式
       applyEmergencyModeUI(true);
       if (!isEmergencyMode) privacyRevealed = false; // 平時已解鎖的狀態不延續（B14）
-      renderPlanTab(); // 醫療卡與電話依緊急模式重畫：進入全部顯示，結束又遮住
+      try { renderPlanTab(); } catch (e) { console.warn('[toggleEmergencyMode] renderPlanTab', e); } // 資料壞掉也不能擋住進出緊急模式（D-05，災防顧問）。醫療卡與電話依緊急模式重畫：進入全部顯示，結束又遮住
       if (isEmergencyMode) {
         setEmStatus();
       } else {

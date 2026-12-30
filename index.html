@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="manifest" href="./manifest.json">
   <link rel="stylesheet" href="./vendor/leaflet-1.9.4/leaflet.css" />
-  <link rel="stylesheet" href="./css/app.css?v=v3.0.18">
+  <link rel="stylesheet" href="./css/app.css?v=v3.0.19">
 
 
 
@@ -542,7 +542,7 @@
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <div>
             <div style="font-weight:800; font-size:0.9rem; color:var(--primary-dark);">🔒 家庭隱私保護狀態</div>
-            <div id="privacy-status-text" style="font-size:0.76rem; color:var(--text-muted);">醫療與聯絡電話預設遮罩保護</div>
+            <div id="privacy-status-text" class="privacy-status">醫療與聯絡電話預設遮罩保護</div>
           </div>
           <div style="display:flex; gap:6px;">
             <button id="btn-toggle-privacy" class="btn btn-primary" style="padding:5px 10px; font-size:0.78rem;" onclick="togglePrivacyReveal()">🔓 顯示完整個資</button>
@@ -892,7 +892,8 @@
             <select id="setting-my-char" class="form-input"></select>
           </div>
           <div class="form-group">
-            <label class="form-label">🔒 畫面防窺 PIN 碼（展開「應變計畫」遮罩個資用，留空則不鎖）</label>
+            <label class="form-label">🔒 畫面防窺 PIN 碼（留空則不鎖）</label>
+            <div class="src-note">防窺 PIN 只在平常遮住醫療資料和電話，免得旁人瞄到；進入緊急模式會自動全部顯示，方便救護人員看。</div>
             <input type="password" id="setting-ui-pin" class="form-input" placeholder="建議 4 位數字，例如 1234">
           </div>
 
@@ -1458,14 +1459,14 @@
 
   <script src="./vendor/leaflet-1.9.4/leaflet.js"></script>
   <script src="./vendor/qrcode-generator-1.4.4/qrcode.js"></script>
-  <script src="./js/core.js?v=v3.0.18"></script>
-  <script src="./js/emergency.js?v=v3.0.18"></script>
-  <script src="./js/app.js?v=v3.0.18"></script>
-  <script src="./js/snapshots.js?v=v3.0.18"></script>
-  <script src="./js/map.js?v=v3.0.18"></script>
-  <script src="./js/alerts.js?v=v3.0.18"></script>
-  <script src="./js/plan.js?v=v3.0.18"></script>
-  <script src="./js/extras.js?v=v3.0.18"></script>
-  <script src="./js/ui.js?v=v3.0.18"></script>
+  <script src="./js/core.js?v=v3.0.19"></script>
+  <script src="./js/emergency.js?v=v3.0.19"></script>
+  <script src="./js/app.js?v=v3.0.19"></script>
+  <script src="./js/snapshots.js?v=v3.0.19"></script>
+  <script src="./js/map.js?v=v3.0.19"></script>
+  <script src="./js/alerts.js?v=v3.0.19"></script>
+  <script src="./js/plan.js?v=v3.0.19"></script>
+  <script src="./js/extras.js?v=v3.0.19"></script>
+  <script src="./js/ui.js?v=v3.0.19"></script>
 </body>
 </html>

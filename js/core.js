@@ -173,7 +173,7 @@
 
 
     // 版本號（② #29）：升版改 APP_VERSION，畫面標籤、網頁標題與 Service Worker 快取名稱都從這裡來；index.html 裡 css、js 網址的 ?v= 也要改成同一個版號（v3.0 拆檔，CI 會檢查兩邊一致）
-    const APP_VERSION = 'v3.0.18';
+    const APP_VERSION = 'v3.0.19';
 
 
     function renderAvatarHTML(val, isBuddy = false) {
@@ -224,9 +224,15 @@
     function roundCoord(v) { return Math.round(Number(v) * 1000) / 1000; }
 
 
+    // 防窺 PIN 只在平常遮住，緊急模式自動全部顯示，方便救護人員看（第 10 批 B14，擁有者 12/28 決定）。
+    // 用緊急模式的狀態判斷、不改 privacyRevealed，結束應變後自動又遮住；privacyEmergencyShowAll 由 emergency.js 依緊急模式設定
+    let privacyEmergencyShowAll = false;
+    function privacyShowsAll() {
+      return privacyRevealed || !getUiPin() || privacyEmergencyShowAll;
+    }
     function maskText(str) {
       if (!str) return '';
-      if (privacyRevealed || !getUiPin()) return str;
+      if (privacyShowsAll()) return str;
       if (str.length <= 2) return '**';
       return str.slice(0, 2) + '***' + str.slice(-1);
     }
@@ -234,7 +240,7 @@
 
     function maskPhone(phone) {
       if (!phone) return '';
-      if (privacyRevealed || !getUiPin()) return phone;
+      if (privacyShowsAll()) return phone;
       return phone.replace(/(\d{2,4})[-\s]?(\d{2,4})[-\s]?(\d{2,4})/, '$1-***-$3');
     }
 

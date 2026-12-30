@@ -38,6 +38,7 @@
     function applyEmergencyModeUI( navigateNow = false ) {
       const btn = document.getElementById('btn-emergency-mode');
       document.body.classList.toggle('emergency-mode', isEmergencyMode);
+      privacyEmergencyShowAll = isEmergencyMode; // 緊急模式不遮醫療資料和電話（B14）
       document.documentElement.classList.toggle('fs-up', !isEmergencyMode); // 預設字級 115% 只用在平時模式
       if (btn) {
         btn.classList.toggle('active', isEmergencyMode);
@@ -55,6 +56,8 @@
       isEmergencyMode = !isEmergencyMode;
       try { localStorage.setItem('camp_emergency_mode', isEmergencyMode ? '1' : '0'); } catch (e) {} // 手機空間滿了也要能進出緊急模式
       applyEmergencyModeUI(true);
+      if (!isEmergencyMode) privacyRevealed = false; // 平時已解鎖的狀態不延續（B14）
+      try { renderPlanTab(); } catch (e) { console.warn('[toggleEmergencyMode] renderPlanTab', e); } // 資料壞掉也不能擋住進出緊急模式（D-05，災防顧問）。醫療卡與電話依緊急模式重畫：進入全部顯示，結束又遮住
       if (isEmergencyMode) {
         setEmStatus();
       } else {
@@ -568,6 +571,7 @@
     }
 
 
+    const PRIVACY_EM_ALL_SHOWN_MSG = '緊急模式：醫療資料和電話已全部顯示，結束應變後會再遮住。'; // 災防顧問定稿
     const DECISION_UNAVAILABLE_MSG = '⚠️ 判定結果暫時無法顯示。上面紅線任一項成立，就立即撤離；不確定時，請聽從消防人員、里長或廣播的指示。';
     function renderPlanTab() {
       const stEl = document.getElementById('privacy-status-text');
@@ -576,6 +580,9 @@
         const hasPin = !!getUiPin();
         if (!hasPin) {
           stEl.innerText = '尚未設定畫面 PIN 碼（可至「🏕️ 營地」設定 4 位數防窺鎖）';
+          btnEl.style.display = 'none';
+        } else if (isEmergencyMode) {
+          stEl.innerText = PRIVACY_EM_ALL_SHOWN_MSG; // 緊急模式不遮，解鎖鈕沒有作用就收起來
           btnEl.style.display = 'none';
         } else {
           btnEl.style.display = 'inline-block';

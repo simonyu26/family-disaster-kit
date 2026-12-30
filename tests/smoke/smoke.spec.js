@@ -556,6 +556,45 @@ test('緊急模式醫療卡：成員名字是白字、16px 以上', async ({ pag
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
+// 體檢第 10 批 B14：防窺 PIN 只在平常遮住，緊急模式自動全部顯示，結束應變又遮住（資料都是虛構的，S-08）
+test('防窺 PIN：平常遮住、緊急模式全部顯示、結束應變又遮住', async ({ page }) => {
+  const errors = await open(page, site.url + '/index.html');
+  const setupData = () => page.evaluate(() => {
+    localStorage.setItem(STORAGE_KEYS.UI_PIN, '1234');
+    globalData = { characters: ['虛構甲'], items: [] };
+    membersMap = { '虛構甲': { avatar: '🧑', buddy: '🐾', memberType: 'main', mobility: 'self' } };
+    localHealthMap = { '虛構甲': { blood: 'A型', medical: '對花生過敏', rallyNote: '' } };
+    renderPlanTab();
+  });
+  await setupData();
+  const box = page.locator('#family-idcards-box');
+  await expect(box).not.toContainText('對花生過敏');
+  expect(await page.evaluate(() => maskPhone('0900-000-000'))).toContain('***');
+  // 平常先解鎖，進緊急模式再結束：要回到遮住，不延續解鎖
+  await page.evaluate(() => { privacyRevealed = true; renderPlanTab(); });
+  await expect(box).toContainText('對花生過敏');
+  await enterEmergency(page);
+  await expect(box).toContainText('對花生過敏');
+  expect(await page.evaluate(() => maskPhone('0900-000-000'))).toBe('0900-000-000');
+  await expect(page.locator('#privacy-status-text')).toHaveText('緊急模式：醫療資料和電話已全部顯示，結束應變後會再遮住。');
+  await expect(page.locator('#btn-toggle-privacy')).toBeHidden();
+  expect(await page.locator('#privacy-status-text').evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
+  await page.evaluate(() => toggleEmergencyMode());
+  await expect(page.locator('body')).not.toHaveClass(/emergency-mode/);
+  expect(await page.evaluate(() => privacyRevealed)).toBe(false);
+  await expect(box).not.toContainText('對花生過敏');
+  expect(await page.locator('#btn-toggle-privacy').evaluate(el => el.style.display)).not.toBe('none'); // 結束後回到物資頁，按鈕所在分頁沒顯示，只看按鈕本身
+  // 重開 App 時仍在緊急模式：全部顯示
+  await enterEmergency(page);
+  await page.reload();
+  await page.waitForFunction(() => typeof renderPlanTab === 'function');
+  await expect(page.locator('body')).toHaveClass(/emergency-mode/);
+  await setupData();
+  await expect(box).toContainText('對花生過敏');
+  await page.evaluate(() => { toggleEmergencyMode(); localStorage.removeItem(STORAGE_KEYS.UI_PIN); });
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
 // 體檢第 7 批 B11：可撐天數只看品名判斷規格，判斷不出就不算；0 就是 0；按 +／− 不弄丟單位
 test.describe('可撐天數（體檢 B11）', () => {
   test('品名判斷：餅乾、罐頭不算飲水，防水、濾水、淨水不算，水才算', async ({ page }) => {

@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="manifest" href="./manifest.json">
   <link rel="stylesheet" href="./vendor/leaflet-1.9.4/leaflet.css" />
-  <link rel="stylesheet" href="./css/app.css?v=v3.0.17">
+  <link rel="stylesheet" href="./css/app.css?v=v3.0.18">
 
 
 
@@ -177,6 +177,13 @@
         <span>📌 避難處所與集合點（點擊規劃步行路線）</span>
         <span id="tile-cache-count" style="font-size:0.75rem; color:var(--text-muted);">計算快取中...</span>
       </div>
+      <!-- 以前按過「一鍵預載」的手機：說一次以前下載的地圖不會再更新（災防顧問定稿） -->
+      <div id="old-tiles-notice" class="shelter-check-notice" hidden>
+        <div>⚠️ 以前下載的地圖不會再更新，斷網時不一定看得到；請以截圖和文字清單為準。</div>
+        <div class="shelter-check-actions">
+          <button type="button" class="btn" onclick="dismissOldTilesNotice()">知道了</button>
+        </div>
+      </div>
       <!-- 舊版「附近防空／避難設施」查到的是遮雨小建物：有存過地點的手機提醒一次（災防顧問） -->
       <div id="shelter-check-notice" class="shelter-check-notice" hidden>
         <div>⚠️ 舊版「附近防空／避難設施」查到的是地圖上的遮雨小建物（例如公車亭、涼亭），不一定是官方避難處所。如果你用它存過集合點，請到警政署防空避難專區核對，不是的話請刪除或改名。</div>
@@ -199,16 +206,15 @@
     </div>
 
 
-    <!-- 地圖子分頁 2：🛠️ 地圖整備（釘選家庭據點、預載離線圖資與潛勢圖） -->
+    <!-- 地圖子分頁 2：🛠️ 地圖整備（釘選家庭據點、預載各地點 AED 與潛勢圖） -->
     <div id="map-prep-pane" style="display:none;">
       <div class="section-card" style="padding:10px 12px; margin-bottom:8px;">
-        <div style="font-weight:800; font-size:0.88rem; color:var(--primary-dark); margin-bottom:6px;">🛠️ 平時據點釘選與離線圖資預載工具</div>
-        <div style="font-size:0.75rem; color:var(--text-muted); margin-bottom:8px;">建議在平時有 Wi-Fi 時，先釘選 Plan A / B / C 集合點並點擊「一鍵預載全點位離線包」，斷網時仍可離線導航與查閱周邊 AED。</div>
+        <div style="font-weight:800; font-size:0.88rem; color:var(--primary-dark); margin-bottom:6px;">🛠️ 平時據點釘選與 AED 預載工具</div>
+        <div class="src-note" id="offline-map-paused-note">離線地圖暫停提供（地圖來源不允許預先下載），新的離線地圖準備中。斷網時，集合點地址和 AED 清單仍可使用。請趁有網路時，把住家、集合點附近的地圖截圖存在手機裡，或用 Google 地圖下載離線地圖。</div>
         <div class="map-controls" style="margin-top:0;">
           <button class="map-btn secondary" id="btn-pin-drop" onclick="togglePinDropMode()">📌 點擊地圖放圖釘</button>
           <button class="map-btn secondary" onclick="openAddLocationModal()">➕ 手動輸入點位</button>
-          <button class="map-btn outline" id="btn-download-all-pack" onclick="downloadAllLocationsOfflinePack()">📦 一鍵預載全點位離線包</button>
-          <button class="map-btn outline" id="btn-download-tiles" onclick="downloadAreaTiles()">🧭 只載目前畫面圖磚</button>
+          <button class="map-btn outline" id="btn-preload-aeds" onclick="preloadAedsForLocations()">📦 預載各地點附近的 AED</button>
           <a href="https://adr.npa.gov.tw/" target="_blank" rel="noopener" class="map-btn outline shelter-link">🛡️ 查官方防空避難處所（警政署）</a>
           <a href="https://dmap.ncdr.nat.gov.tw/" target="_blank" class="map-btn outline" style="text-decoration:none; border-color:#2D6A4F; color:#2D6A4F; text-align:center;">🚨 NCDR 災害潛勢圖</a>
         </div>
@@ -805,7 +811,7 @@
             <strong>二、🧭 地圖模組（逃生導航與地圖整備）</strong>：
             <ul style="margin:4px 0 0 0; padding-left:18px;">
               <li><strong>🧭 逃生導航</strong>：顯示目前 GPS 方位、已釘選的 Plan A（住家外空地）／Plan B（跨區收容所）／Plan C（外縣市投靠點）步行路線與周邊衛生福利部 AED 位置。</li>
-              <li><strong>🛠️ 地圖整備</strong>：平時在有網路時，可用「點擊地圖放圖釘」微調集合點座標，並按「📦 一鍵預載全點位離線包」把圖磚與周邊 AED 存入快取，斷網照常運作。</li>
+              <li><strong>🛠️ 地圖整備</strong>：平時在有網路時，可用「點擊地圖放圖釘」微調集合點座標，並按「📦 預載各地點附近的 AED」把各地點周邊 AED 存在手機裡，斷網時清單照常可看。離線地圖暫停提供（地圖來源不允許預先下載），請趁有網路時把住家、集合點附近的地圖截圖存在手機裡。</li>
             </ul>
           </div>
           <div style="background:var(--kinari); padding:10px 12px; border-radius:12px; border:1px solid var(--border); margin-bottom:8px;">
@@ -1452,14 +1458,14 @@
 
   <script src="./vendor/leaflet-1.9.4/leaflet.js"></script>
   <script src="./vendor/qrcode-generator-1.4.4/qrcode.js"></script>
-  <script src="./js/core.js?v=v3.0.17"></script>
-  <script src="./js/emergency.js?v=v3.0.17"></script>
-  <script src="./js/app.js?v=v3.0.17"></script>
-  <script src="./js/snapshots.js?v=v3.0.17"></script>
-  <script src="./js/map.js?v=v3.0.17"></script>
-  <script src="./js/alerts.js?v=v3.0.17"></script>
-  <script src="./js/plan.js?v=v3.0.17"></script>
-  <script src="./js/extras.js?v=v3.0.17"></script>
-  <script src="./js/ui.js?v=v3.0.17"></script>
+  <script src="./js/core.js?v=v3.0.18"></script>
+  <script src="./js/emergency.js?v=v3.0.18"></script>
+  <script src="./js/app.js?v=v3.0.18"></script>
+  <script src="./js/snapshots.js?v=v3.0.18"></script>
+  <script src="./js/map.js?v=v3.0.18"></script>
+  <script src="./js/alerts.js?v=v3.0.18"></script>
+  <script src="./js/plan.js?v=v3.0.18"></script>
+  <script src="./js/extras.js?v=v3.0.18"></script>
+  <script src="./js/ui.js?v=v3.0.18"></script>
 </body>
 </html>

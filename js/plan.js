@@ -1,4 +1,4 @@
-    // ================= P1-1: 地圖點擊放圖釘、全點位離線包與 AED 依點位切換 =================
+    // ================= P1-1: 地圖點擊放圖釘、預載各地點 AED 與 AED 依點位切換 =================
     let pinDropMode = false;
     let droppedPinMarker = null;
     let droppedPinCoords = null;
@@ -100,45 +100,18 @@
     }
 
 
-    async function downloadAllLocationsOfflinePack() {
-      if (!navigator.onLine) { showToast('🟠 預載離線包需要網路連線', 'warn'); return; }
-      if (!(locationsData && locationsData.length > 0) && !mapInstance) { showToast('🟠 請先釘選集合點，或打開地圖移到要下載的地方', 'warn'); return; }
+    // 預載各地點附近的 AED（第 10 批 10-2）：只抓 AED 清單，不抓地圖圖磚（地圖來源不允許預先下載）
+    async function preloadAedsForLocations() {
+      if (!navigator.onLine) { showToast('🟠 預載 AED 需要網路連線', 'warn'); return; }
+      if (!(locationsData && locationsData.length > 0) && !mapInstance) { showToast('🟠 請先釘選集合點，或打開地圖移到要查的地方', 'warn'); return; }
       const targets = (locationsData && locationsData.length > 0)
         ? locationsData
         : [{ id: 'current', name: '目前地圖中心', lat: mapInstance.getCenter().lat, lng: mapInstance.getCenter().lng }];
+      if (!confirm(`準備下載 ${targets.length} 個地點附近的 AED 清單，是否繼續？\n\n地圖不會下載，斷網時請用事先存好的截圖。`)) return;
 
 
-      const urlSet = new Set();
-      targets.forEach(t => {
-        const minLat = t.lat - 0.011, maxLat = t.lat + 0.011;
-        const minLng = t.lng - 0.013, maxLng = t.lng + 0.013;
-        [14, 15, 16].forEach(z => {
-          const x1 = lng2tile(minLng, z), x2 = lng2tile(maxLng, z), y1 = lat2tile(maxLat, z), y2 = lat2tile(minLat, z);
-          for (let x = Math.min(x1, x2); x <= Math.max(x1, x2); x++) {
-            for (let y = Math.min(y1, y2); y <= Math.max(y1, y2); y++) urlSet.add(`https://tile.openstreetmap.org/${z}/${x}/${y}.png`);
-          }
-        });
-      });
-
-
-      const urls = [...urlSet];
-      const overLimit = (await tileCacheCount()) + urls.length > TILE_CACHE_MAX;
-      if (!confirm(`準備為 ${targets.length} 個避難點位統一下載周邊離線圖磚（共 ${urls.length} 張）並同步快取各點周邊 AED，是否繼續？` + (overLimit ? `\n\n⚠️ ${TILE_LIMIT_MSG}` : ''))) return;
-
-
-      const btn = document.getElementById('btn-download-all-pack'), progEl = document.getElementById('tile-progress');
+      const btn = document.getElementById('btn-preload-aeds'), progEl = document.getElementById('tile-progress');
       btn.disabled = true; progEl.style.display = 'block';
-      const cache = await caches.open('disaster-map-tiles-v1');
-      let done = 0, tileFail = 0; // 失敗的張數要算出來，不可說成已完成（工項 78，D-01）
-      for (let i = 0; i < urls.length; i += 6) {
-        await Promise.all(urls.slice(i, i + 6).map(async (u) => {
-          try { if (!(await cache.match(u))) { const res = await fetch(u); if (res.ok) await cache.put(u, res); else tileFail++; } } catch (e) { tileFail++; }
-          done++;
-        }));
-        progEl.innerText = `📥 預載全點位圖磚中：${done} / ${urls.length} 張 (${Math.round((done / urls.length) * 100)}%)`;
-      }
-
-
       let aedFail = 0;
       for (let i = 0; i < targets.length; i++) {
         const t = targets[i];
@@ -154,17 +127,15 @@
       }
       localStorage.setItem('camp_aeds_by_loc_v22', JSON.stringify(aedsByLocCache));
       btn.disabled = false;
-      const trimmed = await trimTileCacheToMax();
       populateAedLocationSelect();
       renderSosInlineAeds(); renderAedLocations(); // 緊急頁清單先畫，地圖程式庫沒載入也看得到
-      updateTileCacheCount();
-      if (tileFail || aedFail) {
-        const msg = `⚠️ 有 ${tileFail} 張地圖、${aedFail} 個地點的 AED 沒下載到，請在網路穩定時再按一次。` + (trimmed ? TILE_LIMIT_MSG : '');
+      if (aedFail) {
+        const msg = `⚠️ 有 ${aedFail} 個地點的 AED 沒下載到，請在網路穩定時再按一次。`;
         progEl.innerText = msg;
         showToast(msg, 'warn', { sticky: true });
       } else {
-        progEl.innerText = `✅ 已完成 ${targets.length} 個避難點之離線地圖與 AED 預載！` + (trimmed ? TILE_LIMIT_MSG : '');
-        showToast(trimmed ? '⚠️ ' + TILE_LIMIT_MSG : '✅ 全點位離線地圖與周邊 AED 已安裝完成！', trimmed ? 'warn' : 'success', trimmed ? { sticky: true } : undefined);
+        progEl.innerText = `✅ ${targets.length} 個地點附近的 AED 已存在手機裡。地圖沒有下載，斷網時請用截圖。`;
+        showToast('✅ 各地點附近的 AED 已存在手機裡', 'success');
       }
     }
 

@@ -7,7 +7,7 @@ const APP_CACHE = 'disaster-app-' + APP_VERSION;
 const TILE_CACHE = 'disaster-map-tiles-v1';
 // 開頁最多等網路 3 秒，沒回應就先用手機裡的版本（訊號弱、基地台壅塞時也打得開，D-05、D-06；工程顧問 12/23 定 3000）
 const NAV_TIMEOUT_MS = 3000;
-// 圖磚最多存 3000 張（約 45～75MB），超過刪最舊的；太大時瀏覽器可能把整個網站的資料清掉（E-10，工程顧問 12/23 定）。js/map.js 用同一個數字
+// 圖磚最多存 3000 張（約 45～75MB），超過刪最舊的；太大時瀏覽器可能把整個網站的資料清掉（E-10，工程顧問 12/23 定）。只存瀏覽過的圖磚，App 已不提供批次下載（第 10 批 10-2）
 const TILE_CACHE_MAX = 3000;
 let tilePutsSinceTrim = 0;
 function trimTileCache() {

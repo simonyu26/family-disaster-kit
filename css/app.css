@@ -632,6 +632,8 @@
     body.emergency-mode .src-note { font-size: 16px; color: var(--em-text); }
     .fa-step-gap { margin-top: 4px; }
     .shelter-link { text-decoration: none; text-align: center; }
+    .aed-empty-note { color: var(--text-muted); }
+    body.emergency-mode .aed-empty-note { color: var(--em-text); font-size: 16px; }
     .shelter-check-notice { margin: 0 0 8px; padding: 10px 12px; border: 1px solid var(--warning); border-radius: 10px; background: var(--card-bg); color: var(--text); font-size: 0.82rem; line-height: 1.55; }
     .shelter-check-notice[hidden] { display: none; }
     .shelter-check-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
